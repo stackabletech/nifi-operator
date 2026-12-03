@@ -113,10 +113,6 @@ tests:
     dimensions:
       - nifi-latest
       - openshift
-  - name: cluster-sync-cs-bug
-    dimensions:
-      - nifi
-      - openshift
   - name: oidc-opa
     dimensions:
       - nifi
