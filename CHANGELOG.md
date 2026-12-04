@@ -8,7 +8,26 @@ All notable changes to this project will be documented in this file.
 
 - Add the `config.containerdebug` field to roles and role groups ([#1023]).
 
+### Changed
+
+- Bump `stackable-operator` to 0.123.0 ([#1034]).
+
+### Fixed
+
+- Fresh clusters created with `clusterOperation.reconciliationPaused` set to `true` no longer put
+  the operator into an endless reconciliation loop ([#1034]).
+- The NiFi container now reports the exit status of the NiFi process. Previously the status was
+  discarded and the container always exited `0`, so a crashed NiFi was reported to Kubernetes as a
+  clean exit. A container terminated by `SIGTERM` on Pod deletion now reports `143`, which `kubectl`
+  shows as `Reason: Error` ([#1034]).
+- A `NifiCluster` with a non-ASCII `spec.image.productVersion` or custom image tag no longer
+  crashes the operator. Resolving the product image panicked when it truncated the version label
+  at a byte inside a multi-byte character, which put the operator into `CrashLoopBackOff` and
+  stopped the reconciliation of every NiFi cluster until the object was deleted. The object
+  is now rejected with a reconciliation error ([#1034]).
+
 [#1023]: https://github.com/stackabletech/nifi-operator/pull/1023
+[#1034]: https://github.com/stackabletech/nifi-operator/pull/1034
 
 ## [26.11.0] - 2026-11-20
 
