@@ -29,20 +29,20 @@ case "$1" in
 "helm")
 echo "Installing Operators with Helm"
 # tag::helm-install-operators[]
-helm install --wait commons-operator oci://oci.stackable.tech/sdp-charts/commons-operator --version 26.7.0
-helm install --wait secret-operator oci://oci.stackable.tech/sdp-charts/secret-operator --version 26.7.0
-helm install --wait listener-operator oci://oci.stackable.tech/sdp-charts/listener-operator --version 26.7.0
-helm install --wait nifi-operator oci://oci.stackable.tech/sdp-charts/nifi-operator --version 26.7.0
+helm install --wait commons-operator oci://oci.stackable.tech/sdp-charts/commons-operator --version 26.7.1
+helm install --wait secret-operator oci://oci.stackable.tech/sdp-charts/secret-operator --version 26.7.1
+helm install --wait listener-operator oci://oci.stackable.tech/sdp-charts/listener-operator --version 26.7.1
+helm install --wait nifi-operator oci://oci.stackable.tech/sdp-charts/nifi-operator --version 26.7.1
 # end::helm-install-operators[]
 ;;
 "stackablectl")
 echo "installing Operators with stackablectl"
 # tag::stackablectl-install-operators[]
 stackablectl operator install \
-  commons=26.7.0 \
-  secret=26.7.0 \
-  listener=26.7.0 \
-  nifi=26.7.0
+  commons=26.7.1 \
+  secret=26.7.1 \
+  listener=26.7.1 \
+  nifi=26.7.1
 # end::stackablectl-install-operators[]
 ;;
 *)
