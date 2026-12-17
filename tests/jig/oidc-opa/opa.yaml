@@ -56,12 +56,13 @@ data:
   nifi.rego:
     $jig/fromFile: nifi.rego
 ---
-apiVersion: apps/v1
-kind: DaemonSet
+# The condition, not DaemonSet counts: those equal the node count, which varies by cluster.
+apiVersion: opa.stackable.tech/v1alpha1
+kind: OpaCluster
 metadata:
-  name: opa-server-default
+  name: opa
   labels:
     jig.stackable.tech/assertion: match
 status:
-  numberReady: 1
-  desiredNumberScheduled: 1
+  conditions[type=Available]:
+    status: "True"

@@ -96,8 +96,7 @@ tasks:
     needs: [create-tables, install-nifi]
     timeout: 10m
     steps:
-      # Once: a second upload would add a second process group.
-      - run:
+      - check:
           program: "{{ test_dir }}/provision_flow.py"
           pod: test-nifi-0
           args: ["{{ namespace }}"]

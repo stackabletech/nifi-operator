@@ -1,6 +1,8 @@
 # NiFi loads a Java NAR and a Python processor that git-sync fetches, one repository over the
 # system trust store and one over a CA given as a SecretClass, and a flow using both runs on every
 # node. Needs egress to github.com.
+#
+# NiFi uses the Kubernetes state manager, because nothing here needs ZooKeeper.
 dimensions:
   - nifi_version
 

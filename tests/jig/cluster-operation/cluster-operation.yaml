@@ -3,6 +3,7 @@
 # product check after a restart: the readiness probe asserted in nifi.yaml passes only once the node
 # reports `Cluster Status: CONNECTED`, so `readyReplicas: 2` already means both nodes joined.
 dimensions:
+  # Newest only: it tests operator behaviour, which does not vary by NiFi version.
   - nifi_version: last
 
 tasks:

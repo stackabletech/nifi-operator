@@ -11,6 +11,8 @@ consts:
   repositories: [flowfile-repository, provenance-repository, database-repository, content-repository, state-repository]
 
 dimensions:
+  # Newest only: this tests how the operator computes resources, and no assertion here could tell
+  # one NiFi version from another.
   - nifi_version: last
 
 tasks:

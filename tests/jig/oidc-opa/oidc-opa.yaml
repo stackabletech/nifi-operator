@@ -1,5 +1,8 @@
 # NiFi logs users in through Keycloak over OIDC, and OPA decides what each may do from the groups its
 # user-info-fetcher reads from Keycloak, so four users see different permissions on the same flow.
+#
+# NiFi uses the Kubernetes state manager: one node needs no ZooKeeper, and nothing here reads
+# cluster state.
 dimensions:
   - nifi_version
   - oidc_use_tls

@@ -1,5 +1,7 @@
 # Removing a rolegroup removes everything the operator created for it and leaves the other alone.
 dimensions:
+  # Newest only: this tests rolegroup lifecycle in the operator, and no assertion here could tell
+  # one NiFi version from another.
   - nifi_version: last
 
 tasks:

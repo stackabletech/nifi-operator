@@ -4,6 +4,8 @@ consts:
   admin_password: 'passwordWithSpecialCharacter\@<&>"'''
 
 dimensions:
+  # Newest only: exposure is the operator's and the listener operator's doing, and no assertion here
+  # could tell one NiFi version from another.
   - nifi_version: last
 
 tasks:
