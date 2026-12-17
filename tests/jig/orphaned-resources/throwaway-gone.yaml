@@ -1,10 +1,5 @@
-# Everything the operator built for the removed rolegroup has to go. A rolegroup gets one ConfigMap,
-# which carries `logback.xml` itself, and a `-headless` and a `-metrics` Service, as the surviving
-# `default` rolegroup shows. `nifi.yaml` asserts each of them present before the removal, so their
-# absence here is the operator's doing.
-#
-# The rolegroup's PersistentVolumeClaims stay behind. They come from the StatefulSet's volume claim
-# templates, which Kubernetes retains by default, so they are not asserted either way.
+# Everything the operator built for the removed rolegroup is gone. Its PersistentVolumeClaims stay,
+# as Kubernetes retains a StatefulSet's claims by default, so they are not asserted either way.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -39,11 +34,8 @@ metadata:
   name: test-nifi-node-throwaway-metrics
   labels:
     jig.stackable.tech/assertion: absent
-#
-# Also checked: the other rolegroup has to survive. "Five objects are gone" passes just as well if
-# the operator tore down the whole cluster.
-#
 ---
+# The other rolegroup survives, or a torn-down cluster would pass too.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:

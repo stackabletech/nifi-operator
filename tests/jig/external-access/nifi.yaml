@@ -13,8 +13,9 @@ kind: Secret
 metadata:
   name: simple-nifi-admin-credentials
 stringData:
-  # Same value as `consts.admin_password` in the scenario, which the login sends.
-  admin: 'passwordWithSpecialCharacter\@<&>"'''
+  # `consts.admin_password`, plus the trailing newline a Secret created from a file usually has.
+  admin: >
+    passwordWithSpecialCharacter\@<&>"'
 ---
 apiVersion: v1
 kind: Secret
@@ -112,7 +113,6 @@ metadata:
 spec:
   type: ClusterIP
 ---
-# The operator's own claim, beside the observations above.
 apiVersion: nifi.stackable.tech/v1alpha1
 kind: NifiCluster
 metadata:

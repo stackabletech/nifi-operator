@@ -62,8 +62,7 @@ spec:
             - name: tls
               mountPath: /stackable/tls
       volumes:
-        # The helper talks to NiFi over TLS, so it needs a certificate from the same CA the
-        # operator issues to NiFi. The secret operator provisions it into this volume.
+        # Issued by the CA that issued NiFi's, for verifying NiFi and as a client certificate.
         - name: tls
           ephemeral:
             volumeClaimTemplate:

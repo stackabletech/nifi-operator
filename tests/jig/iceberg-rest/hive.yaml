@@ -14,6 +14,7 @@ metadata:
 spec:
   image:
     productVersion: "{{ consts.hive_version }}"
+    custom: "{{ consts.hive_image }}"
     pullPolicy: IfNotPresent
   clusterConfig:
     metadataDatabase:

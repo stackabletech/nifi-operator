@@ -1,14 +1,9 @@
-# The claim: NiFi behind an LDAP AuthenticationClass lets the directory's user in with the right
-# password and refuses the wrong one, over plain LDAP and over LDAPS.
-#
-# With the 26.7.0 operators, run `--set zookeeper_version=3.9.5`: ZooKeeper 3.9.6 has no 26.7.0
-# image, and neither has NiFi 2.12.0.
+# NiFi behind an LDAP AuthenticationClass lets the directory's user in with the right password and
+# refuses the wrong one, over plain LDAP and over LDAPS.
 consts:
   ldap_password: 'bindPasswordWithSpecialCharacter\@<&>"'''
 
 dimensions:
-  # Every version: the LDAP login provider is NiFi's own code, and the login checks run against each
-  # version's.
   - nifi_version
   - ldap_use_tls
 
@@ -18,7 +13,6 @@ tasks:
     timeout: 5m
     steps:
       - manifests: openldap.yaml
-      # The fixture, before NiFi depends on it: the seeded user can bind.
       - check:
           program: check_bind.sh
           pod: openldap-0
@@ -45,7 +39,6 @@ tasks:
     needs: [install-nifi, test-helper]
     timeout: 5m
     steps:
-      # A program only because a token from one answer cannot be sent with the next request.
       - check:
           program: "{{ test_dir }}/check_cluster.py"
           pod: test-nifi-0
@@ -54,7 +47,7 @@ tasks:
             - integrationtest
             - "{{ consts.ldap_password }}"
             - "2"
-      # NiFi's certificate is issued by the secret operator's CA, which this pod does not have.
+      # `insecure`, because this pod lacks the secret operator's CA.
       - check:
           http: https://test-nifi-node-default-1.test-nifi-node-default-headless.{{ namespace }}.svc.cluster.local:8443/nifi-api/access/token
           pod: test-nifi-0

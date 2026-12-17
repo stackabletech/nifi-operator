@@ -1,11 +1,7 @@
-# The claim: changing `productVersion` replaces every node with the new version, the cluster forms
-# again, and flow files queued before the upgrade are still queued after it.
-#
-# With the 26.7.0 operators, run `--set nifi_version=2.9.0,zookeeper_version=3.9.5`: NiFi 2.12.0 and
-# ZooKeeper 3.9.6 have no 26.7.0 images.
+# Changing `productVersion` replaces every node with the new version, the cluster forms again, and
+# flow files queued before the upgrade are still queued after it.
 consts:
-  # The version the cluster starts on. The one it upgrades to is the `nifi_version` dimension's
-  # newest. A case can select only `last` from a dimension, so the old side is a const.
+  # The upgrade goes from here to the newest `nifi_version`.
   upgrade_from: "2.6.0"
 
 dimensions:
@@ -41,7 +37,7 @@ tasks:
             - admin
             - supersecretpassword
             - "3"
-      # `run:`, because it uploads a process group: a retry would upload a second one.
+      # Once: a second upload would add a second process group.
       - run:
           program: flow.py
           pod: test-nifi-0
@@ -49,8 +45,7 @@ tasks:
         bind:
           queued_before: stdout
 
-  # Two patches, because templating cannot leave a key out: an empty `custom:` would be sent as an
-  # empty image. A task skipped by its `if:` does not skip `upgrade-nifi`.
+  # Two patches, because an empty `custom:` would be sent as an empty image.
   - id: set-version
     needs: [queue-flow-files]
     if: not dimensions.nifi_version.custom_image
@@ -96,7 +91,7 @@ tasks:
             - admin
             - supersecretpassword
             - "3"
-      # An assertion, so it polls: a node that has just rejoined may not report its queue yet.
+      # A node that has just rejoined may not report its queue yet.
       - check:
           program: flow.py
           pod: test-nifi-0

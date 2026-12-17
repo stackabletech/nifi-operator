@@ -1,5 +1,4 @@
-# The flow provision_flow.py uploads. `program:` copies the script alone into the pod, so the data
-# file it reads arrives as a mounted ConfigMap.
+# The flow provision_flow.py uploads. `program:` copies only the script into the pod.
 apiVersion: v1
 kind: ConfigMap
 metadata:

@@ -1,21 +1,13 @@
-# Walks the cluster through running -> stopped -> paused -> running, checking both the CR's own
-# conditions and what actually happened to the StatefulSet. Then deletes every object the operator
-# applied and requires each back, which is how a kind the operator applies but does not watch shows
-# up.
-#
-# The cluster is declared once and each transition is a `patch:` step, so what changes between
-# states is the only thing written down.
-#
-# No product check after a restart: the readiness probe asserted in nifi.yaml passes only once the
-# node reports `Cluster Status: CONNECTED`, so `readyReplicas: 2` already means both nodes joined.
+# Walks the cluster through running -> stopped -> paused -> running, checking the CR's conditions
+# and the StatefulSet, then deletes every object the operator applied and requires each back. No
+# product check after a restart: the readiness probe asserted in nifi.yaml passes only once the node
+# reports `Cluster Status: CONNECTED`, so `readyReplicas: 2` already means both nodes joined.
 dimensions:
-  # Newest only: it tests operator behaviour, which does not vary by NiFi version.
   - nifi_version: last
 
 tasks:
 
   - id: install-nifi
-    # Two NiFi nodes electing a flow is slow.
     timeout: 20m
     steps:
       - manifests: nifi.yaml
@@ -40,8 +32,7 @@ tasks:
     needs: [stop-nifi]
     timeout: 10m
     steps:
-      # Note `stopped: false` alongside the pause. That is the actual experiment: the CR now says
-      # "run", and the only reason the cluster must stay down is that reconciliation is paused.
+      # `stopped: false`, so only the pause keeps the cluster down.
       - patch:
           apiVersion: nifi.stackable.tech/v1alpha1
           kind: NifiCluster
@@ -51,9 +42,8 @@ tasks:
             clusterOperation:
               stopped: false
               reconciliationPaused: true
-      # Zero replicas is already true when this assertion is made, so without `remains:` it matches
-      # on the first poll and an operator that ignored `reconciliationPaused` would pass. Thirty
-      # seconds is comfortably longer than the operator's reconcile loop.
+      # Zero replicas already holds from the stop, so only `remains:` catches an operator that
+      # ignored the pause. 30s is longer than a reconcile.
       - manifests: paused-assert.yaml
         remains: 30s
 
@@ -72,38 +62,23 @@ tasks:
               reconciliationPaused: false
       - manifests: running-assert.yaml
 
-  # Deletes, a kind at a time, every object of the kinds named below that carries the operator's
-  # labels for test-nifi and has the NifiCluster as controller owner, and each has to come back within 30s
-  # with a new UID and that owner. Recreation needs a reconcile set off
-  # by the deletion itself, so this fails for any kind the operator applies but does not watch. The
-  # owner reference leaves out what another controller derives from the operator's objects, such as
-  # the Service listener-operator creates for the node Listener, which carries the same labels.
+  # Deletes every object of each kind that carries the operator's labels and the NifiCluster as
+  # controller owner; each has to come back within 30s, so a kind the operator applies but does not
+  # watch fails. The owner reference excludes the Service listener-operator creates, which carries
+  # the same labels. Each deletion starts from a quiet operator (rolled out, held longer than a
+  # reconcile): an in-flight reconcile recreates an object whether or not its kind is watched.
   #
-  # A reconcile re-applies every object, so one still running, or still due, when an object is
-  # deleted recreates it whether or not the operator watches its kind. Each deletion therefore starts
-  # from a quiet operator: every StatefulSet rolled out (`rolled-out-assert.yaml`), held for longer
-  # than one reconcile.
+  # The kinds whose recreation sets off further reconciles go last. ServiceAccounts lead them, right
+  # before StatefulSets: NiFi's pods call the API server with a token bound to their ServiceAccount,
+  # so without it they cannot vote while staying ready, and a restarter roll on them deadlocks.
+  # Deleting the StatefulSet next replaces them before the ConfigMap's roll. Listeners come last,
+  # because the operator reconciles on the status listener-operator writes to a recreated one.
   #
-  # The kinds whose recreation sets off further reconciles go last, so every other kind is judged
-  # before any of that starts: a recreated ConfigMap makes the restarter roll the StatefulSets, a
-  # recreated StatefulSet brings new pods, and each StatefulSet status change is a reconcile. The
-  # wait covers that between deletions, but the restarter reacts with a delay it can miss. Listeners
-  # come last of all, because listener-operator writes a recreated Listener's status and the
-  # operator reconciles on that.
-  #
-  # ServiceAccounts go first of these, directly before StatefulSets. NiFi's pods call the API server
-  # with a token bound to their ServiceAccount, so deleting it leaves every running pod unable to
-  # vote while it stays ready, and a restarter roll on such pods deadlocks. Deleting the StatefulSet
-  # next replaces every pod, so the ConfigMap's restarter roll runs on pods with valid tokens.
-  #
-  # `owned-assert.yaml` names every object the sweep has to reach, so one that drops its labels or
-  # its owner fails before the sweep rather than leaving it unnoticed. A kind the operator starts
-  # applying is not deleted until it is added here.
+  # A kind the operator starts applying belongs here and in owned-assert.yaml.
   - id: delete-owned-resources
     needs: [restart-nifi]
-    # Every deletion waits for the StatefulSet to roll out, and a NiFi rollout restarts two nodes one
-    # after the other. A recreated StatefulSet can start one node alone, and its flow election then
-    # waits out the five-minute maximum for the other before the node turns ready.
+    # Every deletion waits for a rollout, and a recreated StatefulSet can start one node alone, whose
+    # flow election then waits out its five-minute maximum for the other.
     timeout: 30m
     steps:
       - manifests: owned-assert.yaml

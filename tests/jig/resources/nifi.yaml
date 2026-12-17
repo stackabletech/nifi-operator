@@ -1,8 +1,7 @@
 apiVersion: authentication.stackable.tech/v1alpha1
 kind: AuthenticationClass
 metadata:
-  # Cluster-scoped, so the name carries the namespace: two runs at once would otherwise share one
-  # object, and whichever finishes first deletes it from under the other.
+  # Suffixed, because AuthenticationClass is cluster-scoped.
   name: simple-nifi-users-{{ namespace }}
 spec:
   provider:
@@ -24,7 +23,6 @@ metadata:
 stringData:
   nifiSensitivePropsKey: mYsUp3rS3cr3tk3y
 ---
-# Three rolegroups, one per way of arriving at a resource setting.
 apiVersion: nifi.stackable.tech/v1alpha1
 kind: NifiCluster
 metadata:
@@ -65,10 +63,8 @@ spec:
           stateRepo:
             capacity: 2Gi
     roleGroups:
-      # Inherits the role's resources untouched.
       resources-from-role:
         replicas: 1
-      # Overrides cpu and memory, so the role's 500m/1/2Gi must not survive here.
       resources-from-role-group:
         config:
           resources:
@@ -78,8 +74,7 @@ spec:
             memory:
               limit: 3Gi
         replicas: 1
-      # Overrides only cpu, through the Kubernetes-level escape hatch rather than the operator's
-      # `resources`. Memory therefore has to stay at the role's 2Gi.
+      # Only cpu, so memory stays at the role's 2Gi.
       resources-from-pod-overrides:
         podOverrides:
           spec:
@@ -103,8 +98,6 @@ spec:
     spec:
       containers:
         - name: nifi
-          # `$jig/exact`: the claim is what the operator computed, so a request or limit it adds is
-          # a change worth seeing here.
           resources:
             requests:
               $jig/exact: true
@@ -119,9 +112,8 @@ status:
   replicas: 1
 {%- for repository in consts.repositories %}
 ---
-# The five repository sizes are configured and asserted. NiFi starts on a claim of any size, so
-# readiness says nothing about whether the setting arrived. The provenance repository defaults to
-# the same size (2048Mi), so only the other four tell the setting from the default.
+# NiFi starts on a claim of any size, so readiness does not show the setting arrived. Provenance
+# defaults to 2Gi too, so only the other four tell the setting from the default.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

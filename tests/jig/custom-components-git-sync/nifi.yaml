@@ -1,8 +1,7 @@
 apiVersion: authentication.stackable.tech/v1alpha1
 kind: AuthenticationClass
 metadata:
-  # Cluster-scoped, so the name carries the namespace: two runs at once would otherwise share one
-  # object, and whichever finishes first deletes it from under the other.
+  # Suffixed, because AuthenticationClass is cluster-scoped.
   name: simple-nifi-users-{{ namespace }}
 spec:
   provider:
@@ -44,9 +43,8 @@ spec:
     sensitiveProperties:
       keySecret: nifi-sensitive-property-key
       autoGenerate: true
-    # Both folders hold the processors as they were at this commit, so the case does not follow
-    # nifi-operator's main branch. They live under nifi-operator's tests/templates/kuttl, so the commit
-    # stays reachable after that directory is deleted, but moving it to a later commit loses them.
+    # Pinned to a commit that has the processors under tests/templates/kuttl. Deleting that directory
+    # keeps them reachable; moving the pin past the deletion loses them.
     customComponentsGitSync:
       # The Shout NAR, from GitHub with the system trust store.
       - repo: https://github.com/stackabletech/nifi-operator

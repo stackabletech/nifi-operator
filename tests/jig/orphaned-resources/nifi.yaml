@@ -1,8 +1,7 @@
 apiVersion: authentication.stackable.tech/v1alpha1
 kind: AuthenticationClass
 metadata:
-  # Cluster-scoped, so the name carries the namespace: two runs at once would otherwise share one
-  # object, and whichever finishes first deletes it from under the other.
+  # Suffixed, because AuthenticationClass is cluster-scoped.
   name: simple-nifi-users-{{ namespace }}
 spec:
   provider:
@@ -24,8 +23,7 @@ metadata:
 stringData:
   nifiSensitivePropsKey: mYsUp3rS3cr3tk3y
 ---
-# Two rolegroups. `throwaway` is the one `remove-rolegroup` deletes; `default` is the control that
-# has to survive it.
+# `remove-rolegroup` deletes `throwaway`; `default` is the control that has to survive it.
 apiVersion: nifi.stackable.tech/v1alpha1
 kind: NifiCluster
 metadata:
@@ -73,8 +71,7 @@ metadata:
 status:
   readyReplicas: 1
   replicas: 1
-# The removed rolegroup's other objects exist before the removal, so their absence afterwards is
-# the operator's doing and not a name it never creates.
+# Present before the removal, so their absence afterwards is the operator's doing.
 ---
 apiVersion: v1
 kind: Pod

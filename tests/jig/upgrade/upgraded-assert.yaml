@@ -1,8 +1,5 @@
-# `readyReplicas: 3`, `updatedReplicas: 3` and `deployed_version` cannot show the upgrade. The
-# operator writes `deployed_version` from the spec in the same reconcile that changes the
-# StatefulSet, and both replica counts are 3 before the rotation too. Each pod's image is what
-# changes, so each pod is asserted, and then readiness, which from that point can only be the new
-# pods'.
+# Replica counts are 3 before the rotation too, and `deployed_version` follows the spec at once, so
+# only each pod's image shows the upgrade. Readiness after that can only be the new pods'.
 {% for ordinal in [0, 1, 2] %}
 ---
 apiVersion: v1

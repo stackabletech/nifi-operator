@@ -1,23 +1,16 @@
-# With the 26.7.0 operators, run `--set zookeeper_version=3.9.5`: ZooKeeper 3.9.6 has no 26.7.0
-# image, and neither has NiFi 2.12.0.
 dimensions:
   - nifi_version
   - use_zookeeper_manager
   - listener_class
 
 consts:
-  # Written once here rather than quoted into a shell argument. The scenario is the only place that
-  # has to know it, and `args:` entries are quoted by jig.
   admin_password: 'passwordWithSpecialCharacter\@<&>"'''
 
 tasks:
   - id: setup
     steps:
-      - manifests: setup/limit-range.yaml
+      - manifests: ../limit-range.yaml
 
-  # Only exists when NiFi is told to use the ZooKeeper state manager. With `use_zookeeper_manager`
-  # false NiFi uses the Kubernetes manager, and this whole task is skipped rather than installing a
-  # ZooKeeper nothing talks to.
   - id: install-zookeeper
     needs: [setup]
     if: dimensions.use_zookeeper_manager
@@ -29,16 +22,12 @@ tasks:
     needs: [setup, install-zookeeper]
     timeout: 20m
     steps:
-      # The install, readiness, the proxy hosts, the overrides and the PodDisruptionBudget are
-      # declared and polled together, so a failure names the field.
       - manifests: nifi.yaml
 
-  # The one thing here that genuinely needs a shell: reading a file out of a running container.
   - id: check-containerdebug
     needs: [install-nifi]
     timeout: 2m
     steps:
-      # The pod writes this at startup, so it is legitimately absent for the first few seconds.
       - check: |
           kubectl exec -n {{ namespace }} --container nifi nifi-node-default-0 -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
 
@@ -64,8 +53,8 @@ tasks:
     steps:
       - manifests: test-helper.yaml
 
-  # The API refuses a request without credentials and a login with a wrong password, and each
-  # control shows the same request gets through with them, so the refusal is NiFi's authentication.
+  # Each control shows the same request gets through with credentials, so the refusal is NiFi's
+  # authentication.
   - id: check-authentication
     needs: [test-helper]
     timeout: 5m
@@ -91,23 +80,17 @@ tasks:
           response: {status: 201}
 
   - id: run-tests
-    # After scale-up, because test_nifi.py is told how many nodes to expect.
+    # After scale-up, because check_cluster.py is told how many nodes to expect.
     needs: [test-helper, scale-up]
     timeout: 10m
     steps:
-      # `program:` copies the script into the pod and runs it, so the test says what it runs and
-      # where.
       - check:
-          program: test_nifi.py
+          program: "{{ test_dir }}/check_cluster.py"
           pod: test-nifi-0
           args:
-            - "-u"
-            - "admin"
-            - "-p"
+            - https://nifi-node-default-1.nifi-node-default-headless.{{ namespace }}.svc.cluster.local:8443
+            - admin
             - "{{ consts.admin_password }}"
-            - "-n"
-            - "{{ namespace }}"
-            - "-c"
             - "3"
 
       - check:

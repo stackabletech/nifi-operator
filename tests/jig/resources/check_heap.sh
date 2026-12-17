@@ -1,16 +1,12 @@
 #!/usr/bin/env bash
-# Read the heap flags off the running NiFi JVM's command line.
+#   check_heap.sh <namespace> <pod>:<expected heap MiB>...
 #
-# heap-assert.yaml checks that the operator wrote them into bootstrap.conf. That passes just as well
-# when the JVM never reads that file. The image has no jcmd, so the command line is as close to the
-# JVM as a shell gets.
-#
-# Runs on the host: only the read has to happen inside the pod, so there is nothing to copy in.
+# Reads -Xmx and -Xms off the running JVM's command line. heap-assert.yaml checks bootstrap.conf,
+# which passes just as well when the JVM never reads that file. The image has no jcmd.
 set -euo pipefail
 
 NAMESPACE="$1"
 
-# pod:expected_heap_mib pairs, passed in by the scenario from `consts.rolegroups`.
 TARGETS=("${@:2}")
 if [ ${#TARGETS[@]} -eq 0 ]; then
   echo "[FAIL] no targets given, expected pod:heap_mib pairs after the namespace"
@@ -21,7 +17,7 @@ for target in "${TARGETS[@]}"; do
   pod="${target%%:*}"
   expected="${target##*:}"
 
-  # One argument per line, from the process whose main class is NiFi's.
+  # One argument per line, from `org.apache.nifi.NiFi`.
   # shellcheck disable=SC2016 # expanded by the shell in the container
   args=$(kubectl exec -n "$NAMESPACE" "$pod" -c nifi -- sh -c '
     for cmdline in /proc/[0-9]*/cmdline; do

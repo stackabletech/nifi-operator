@@ -1,15 +1,7 @@
-# The claim: NiFi loads a Java NAR and a Python processor that git-sync fetches, one repository
-# over the system trust store and one over a CA given as a SecretClass, and a flow using both runs
-# on every node.
-#
-# Needs egress to github.com, which the processors are fetched from.
-#
-# With the 26.7.0 operators, NiFi 2.12.0 cannot run: it has no 26.7.0 image.
-#
-# The secret operator issues the proxy's certificate. NiFi uses the Kubernetes state manager,
-# because nothing here needs ZooKeeper.
+# NiFi loads a Java NAR and a Python processor that git-sync fetches, one repository over the
+# system trust store and one over a CA given as a SecretClass, and a flow using both runs on every
+# node. Needs egress to github.com.
 dimensions:
-  # Every version: the Python processor API and NAR loading are NiFi's own.
   - nifi_version
 
 tasks:

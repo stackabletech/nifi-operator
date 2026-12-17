@@ -38,5 +38,6 @@ metadata:
     secrets.stackable.tech/class: nifi-with-ldap-bind-{{ namespace }}
 stringData:
   user: cn=integrationtest,ou=my users,dc=example,dc=org
-  # Same value as `consts.ldap_password`, written out because the quotes in it would need escaping.
-  password: 'bindPasswordWithSpecialCharacter\@<&>"'''
+  # `consts.ldap_password`, plus the trailing newline a Secret created from a file usually has.
+  password: >
+    bindPasswordWithSpecialCharacter\@<&>"'

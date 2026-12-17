@@ -1,25 +1,14 @@
-# The claim: NiFi's PutIceberg writes rows into two Iceberg tables through the Hive metastore, one
-# on S3 and one on HDFS, with and without Kerberos, and Trino reads them back through the same
-# metastore.
-#
-# Needs trino-operator from release-26.11 on, which serves TrinoCatalog `v1alpha2`. Against 26.7.0,
-# the Trino task holds the TrinoCatalog for 30 seconds and fails naming its kind.
-#
-# With the other operators at 26.7.0, run
-# `--set hive_version=4.2.0,zookeeper_version=3.9.5,opa_version=1.16.2`: Hive 4.2.1, ZooKeeper 3.9.6
-# and OPA 1.20.2 have no 26.7.0 images.
+# NiFi's PutIceberg writes rows into two Iceberg tables through the Hive metastore, one on S3 and one
+# on HDFS, with and without Kerberos, and Trino reads them back through the same metastore.
 consts:
-  # 2.6.0 alone: the flow uses Stackable's own Iceberg processors, which not every NiFi image
-  # carries. A case can narrow a dimension only to `last`, so the version is a const here, and takes
-  # no custom image.
+  # A const, because only 2.6.0 carries Stackable's own Iceberg processors the flow uses, and a case
+  # can narrow a dimension only to `last`.
   nifi_iceberg_version: "2.6.0"
   hdfs_version: "3.5.0"
   krb5_image_tag: 1.21.1-stackable26.7.0
   # Written into the flow with Kerberos, so it cannot vary.
   kerberos_realm: PROD.MYCORP
-  # The flows set no S3 region, so the Iceberg catalog service reaches S3 through the Hadoop S3
-  # implementation, which falls back to us-east-2 when fs.s3a.endpoint.region is unset and the
-  # endpoint is not an AWS one.
+  # The flows set no region, and Hadoop's S3 client falls back to us-east-2 for a non-AWS endpoint.
   s3_region: us-east-2
 
 dimensions:

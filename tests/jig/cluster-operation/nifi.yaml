@@ -2,8 +2,7 @@
 apiVersion: authentication.stackable.tech/v1alpha1
 kind: AuthenticationClass
 metadata:
-  # Cluster-scoped, so the name carries the namespace: two runs at once would otherwise share one
-  # object, and whichever finishes first deletes it from under the other.
+  # Suffixed, because AuthenticationClass is cluster-scoped.
   name: simple-nifi-users-{{ namespace }}
 spec:
   provider:

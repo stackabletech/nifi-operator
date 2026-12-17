@@ -1,12 +1,5 @@
-# The operator derives the JVM heap from the memory limit each rolegroup ended up with, and writes
-# it as both -Xmx and -Xms. `resources-from-pod-overrides` only overrode cpu, so its heap has to
-# follow the role's 2Gi.
-#
-# Both flags are asserted on all three ConfigMaps, so a podOverride on cpu that leaks into the
-# memory calculation fails on `resources-from-pod-overrides`.
-#
-# One document per flag, because a key takes one matcher and the `java.arg.N` index is the
-# operator's ordering, not part of the claim.
+# The heap the operator derived from each rolegroup's memory limit, as both -Xmx and -Xms. One
+# document per flag, because a key takes one matcher and the `java.arg.N` index is not the claim.
 {% for row in consts.rolegroups %}
 {%- for flag in ["Xmx", "Xms"] %}
 ---
