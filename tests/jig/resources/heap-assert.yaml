@@ -1,0 +1,23 @@
+# The operator derives the JVM heap from the memory limit each rolegroup ended up with, and writes
+# it as both -Xmx and -Xms. `resources-from-pod-overrides` only overrode cpu, so its heap has to
+# follow the role's 2Gi.
+#
+# Both flags are asserted on all three ConfigMaps, so a podOverride on cpu that leaks into the
+# memory calculation fails on `resources-from-pod-overrides`.
+#
+# One document per flag, because a key takes one matcher and the `java.arg.N` index is the
+# operator's ordering, not part of the claim.
+{% for row in consts.rolegroups %}
+{%- for flag in ["Xmx", "Xms"] %}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-nifi-node-{{ row.name }}
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  bootstrap.conf:
+    $jig/regex: '(?ms).*^java\.arg\.[0-9]+=-{{ flag }}{{ row.heap }}m$.*'
+{%- endfor %}
+{% endfor %}

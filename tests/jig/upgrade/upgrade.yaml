@@ -1,0 +1,103 @@
+# The claim: changing `productVersion` replaces every node with the new version, the cluster forms
+# again, and flow files queued before the upgrade are still queued after it.
+#
+# With the 26.7.0 operators, run `--set nifi_version=2.9.0,zookeeper_version=3.9.5`: NiFi 2.12.0 and
+# ZooKeeper 3.9.6 have no 26.7.0 images.
+consts:
+  # The version the cluster starts on. The one it upgrades to is the `nifi_version` dimension's
+  # newest. A case can select only `last` from a dimension, so the old side is a const.
+  upgrade_from: "2.6.0"
+
+dimensions:
+  - nifi_version: last
+
+tasks:
+
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-nifi
+    needs: [install-zookeeper]
+    timeout: 20m
+    steps:
+      - manifests: nifi.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: test-helper.yaml
+
+  - id: queue-flow-files
+    needs: [install-nifi, test-helper]
+    timeout: 10m
+    steps:
+      - check:
+          program: "{{ test_dir }}/check_cluster.py"
+          pod: test-nifi-0
+          args:
+            - https://test-nifi-node-default-1.test-nifi-node-default-headless.{{ namespace }}.svc.cluster.local:8443
+            - admin
+            - supersecretpassword
+            - "3"
+      # `run:`, because it uploads a process group: a retry would upload a second one.
+      - run:
+          program: flow.py
+          pod: test-nifi-0
+          args: ["run"]
+        bind:
+          queued_before: stdout
+
+  # Two patches, because templating cannot leave a key out: an empty `custom:` would be sent as an
+  # empty image. A task skipped by its `if:` does not skip `upgrade-nifi`.
+  - id: set-version
+    needs: [queue-flow-files]
+    if: not dimensions.nifi_version.custom_image
+    steps:
+      - patch:
+          apiVersion: nifi.stackable.tech/v1alpha1
+          kind: NifiCluster
+          metadata:
+            name: test-nifi
+          spec:
+            image:
+              productVersion: "{{ dimensions.nifi_version.version }}"
+
+  - id: set-version-and-custom-image
+    needs: [queue-flow-files]
+    if: dimensions.nifi_version.custom_image
+    steps:
+      - patch:
+          apiVersion: nifi.stackable.tech/v1alpha1
+          kind: NifiCluster
+          metadata:
+            name: test-nifi
+          spec:
+            image:
+              productVersion: "{{ dimensions.nifi_version.version }}"
+              custom: "{{ dimensions.nifi_version.custom_image }}"
+
+  - id: upgrade-nifi
+    needs: [set-version, set-version-and-custom-image]
+    timeout: 20m
+    steps:
+      - manifests: upgraded-assert.yaml
+
+  - id: check-flow-files
+    needs: [upgrade-nifi]
+    timeout: 10m
+    steps:
+      - check:
+          program: "{{ test_dir }}/check_cluster.py"
+          pod: test-nifi-0
+          args:
+            - https://test-nifi-node-default-1.test-nifi-node-default-headless.{{ namespace }}.svc.cluster.local:8443
+            - admin
+            - supersecretpassword
+            - "3"
+      # An assertion, so it polls: a node that has just rejoined may not report its queue yet.
+      - check:
+          program: flow.py
+          pod: test-nifi-0
+          args: ["check", "{{ vars.queued_before }}"]

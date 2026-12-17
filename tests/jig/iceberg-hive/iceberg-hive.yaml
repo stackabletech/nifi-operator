@@ -1,0 +1,128 @@
+# The claim: NiFi's PutIceberg writes rows into two Iceberg tables through the Hive metastore, one
+# on S3 and one on HDFS, with and without Kerberos, and Trino reads them back through the same
+# metastore.
+#
+# Needs trino-operator from release-26.11 on, which serves TrinoCatalog `v1alpha2`. Against 26.7.0,
+# the Trino task holds the TrinoCatalog for 30 seconds and fails naming its kind.
+#
+# With the other operators at 26.7.0, run
+# `--set hive_version=4.2.0,zookeeper_version=3.9.5,opa_version=1.16.2`: Hive 4.2.1, ZooKeeper 3.9.6
+# and OPA 1.20.2 have no 26.7.0 images.
+consts:
+  # 2.6.0 alone: the flow uses Stackable's own Iceberg processors, which not every NiFi image
+  # carries. A case can narrow a dimension only to `last`, so the version is a const here, and takes
+  # no custom image.
+  nifi_iceberg_version: "2.6.0"
+  hdfs_version: "3.5.0"
+  krb5_image_tag: 1.21.1-stackable26.7.0
+  # Written into the flow with Kerberos, so it cannot vary.
+  kerberos_realm: PROD.MYCORP
+  # The flows set no S3 region, so the Iceberg catalog service reaches S3 through the Hadoop S3
+  # implementation, which falls back to us-east-2 when fs.s3a.endpoint.region is unset and the
+  # endpoint is not an AWS one.
+  s3_region: us-east-2
+
+dimensions:
+  - iceberg_use_kerberos
+
+tasks:
+
+  - id: install-kdc
+    if: dimensions.iceberg_use_kerberos
+    timeout: 5m
+    steps:
+      - manifests: krb5-kdc.yaml
+
+  - id: install-garage
+    timeout: 10m
+    steps:
+      - manifests: ../garage.yaml
+
+  - id: install-postgres
+    timeout: 10m
+    steps:
+      - helm:
+          release: postgresql
+          chart: postgresql
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: zookeeper.yaml
+
+  - id: install-opa
+    if: dimensions.iceberg_use_kerberos
+    timeout: 5m
+    steps:
+      - manifests: opa.yaml
+
+  - id: install-hdfs
+    needs: [install-kdc, install-zookeeper, install-opa]
+    timeout: 15m
+    steps:
+      - manifests: hdfs.yaml
+
+  - id: install-hive
+    needs: [install-garage, install-postgres, install-hdfs]
+    timeout: 15m
+    steps:
+      - manifests: hive.yaml
+
+  - id: install-trino
+    needs: [install-hive]
+    timeout: 12m
+    steps:
+      - manifests: trino.yaml
+
+  - id: install-nifi
+    needs: [install-hive]
+    timeout: 20m
+    steps:
+      - manifests: nifi.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: test-helper.yaml
+
+  - id: create-tables
+    needs: [install-trino, test-helper]
+    timeout: 5m
+    steps:
+      - check:
+          program: "{{ test_dir }}/query.py"
+          pod: test-nifi-0
+          args:
+            - https://trino-coordinator.{{ namespace }}.svc.cluster.local:8443
+            - CREATE SCHEMA IF NOT EXISTS iceberg.s3 WITH (location = 's3a://demo/lakehouse/s3')
+            - CREATE TABLE IF NOT EXISTS iceberg.s3.greetings (hello varchar)
+            - CREATE SCHEMA IF NOT EXISTS iceberg.hdfs WITH (location = 'hdfs:/lakehouse/hdfs')
+            - CREATE TABLE IF NOT EXISTS iceberg.hdfs.greetings (hello varchar)
+
+  - id: write-from-nifi
+    needs: [create-tables, install-nifi]
+    timeout: 10m
+    steps:
+      # Once: a second upload would add a second process group.
+      - run:
+          program: "{{ test_dir }}/provision_flow.py"
+          pod: test-nifi-0
+          args: ["{{ namespace }}"]
+      - check:
+          program: "{{ test_dir }}/query.py"
+          pod: test-nifi-0
+          args:
+            - https://trino-coordinator.{{ namespace }}.svc.cluster.local:8443
+            - SELECT COUNT(*) FROM iceberg.s3.greetings WHERE hello = 'world from NiFi :)'
+            - --expect-positive
+      - check:
+          program: "{{ test_dir }}/query.py"
+          pod: test-nifi-0
+          args:
+            - https://trino-coordinator.{{ namespace }}.svc.cluster.local:8443
+            - SELECT COUNT(*) FROM iceberg.hdfs.greetings WHERE hello = 'world from NiFi :)'
+            - --expect-positive

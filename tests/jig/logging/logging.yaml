@@ -1,0 +1,58 @@
+# Checks that NiFi log output reaches a Vector aggregator in the expected shape, for automatic and
+# custom log configuration. The aggregator's Vector config filters events per pod and container, and
+# the python check asserts every one of those counters moved.
+#
+# This is also the only NiFi case with a Vector agent, so it owns the sidecar assertions: the
+# `vector` container's env and resources in nifi.yaml. The agent's own `vector.yaml` is not
+# compared: a wrong source, input or endpoint stops events arriving, which the aggregation check
+# sees, and the transport settings (compression, keepalive, buffers) are not this case's claim.
+dimensions:
+  # Every version. No assertion names the version: what differs between them is
+  # the product's own logback output, which the aggregator's parser either accepts or flags.
+  - nifi_version
+
+tasks:
+
+  - id: install-vector-aggregator
+    timeout: 10m
+    steps:
+      - helm:
+          release: nifi-vector-aggregator
+          chart: vector
+          repo: https://helm.vector.dev
+          version: "0.58.0"
+          values: vector-aggregator-values.yaml
+      # `helm:` never waits, so this is the one deadline for the aggregator.
+      - manifests: vector-aggregator-assert.yaml
+
+  - id: prepared-logs
+    steps:
+      - manifests: log-config.yaml
+
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: zookeeper.yaml
+
+  - id: install-nifi
+    needs: [install-vector-aggregator, prepared-logs, install-zookeeper]
+    # Two NiFi nodes each cloning a git repository before they start are slow on a cold image
+    # cache.
+    timeout: 20m
+    steps:
+      - manifests: nifi.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: test-helper.yaml
+
+  - id: check-log-aggregation
+    needs: [install-nifi, test-helper]
+    timeout: 5m
+    steps:
+      # An assertion, so it polls: a log line still has to be written, tailed, shipped and counted
+      # after the nodes are ready.
+      - check:
+          program: test_log_aggregation.py
+          pod: nifi-test-runner-0

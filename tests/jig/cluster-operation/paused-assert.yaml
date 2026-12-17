@@ -1,0 +1,21 @@
+# The StatefulSet claim is identical to stopped-assert.yaml, and that is the point rather than an
+# oversight: the CR now says `stopped: false`, so "still zero" is what tells a paused operator from
+# one that ignored the pause. The condition at the end is only the operator's own claim.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-nifi-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  replicas: 0
+---
+apiVersion: nifi.stackable.tech/v1alpha1
+kind: NifiCluster
+metadata:
+  name: test-nifi
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=ReconciliationPaused]:
+    status: "True"

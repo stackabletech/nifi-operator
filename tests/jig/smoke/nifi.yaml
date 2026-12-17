@@ -1,0 +1,220 @@
+---
+apiVersion: authentication.stackable.tech/v1alpha1
+kind: AuthenticationClass
+metadata:
+  # Suffixed with the namespace: AuthenticationClass is cluster-scoped, so two combinations running
+  # concurrently would otherwise share one object and whichever finishes first deletes it out from
+  # under the other. `metadata.namespace` would do nothing here.
+  name: nifi-users-auth-{{ namespace }}
+spec:
+  provider:
+    static:
+      userCredentialsSecret:
+        name: nifi-users
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nifi-users
+stringData:
+  # Deliberately awkward: a password carrying the characters that break shell quoting. jig quotes
+  # each `args:` entry itself, so the scenario writes the password once and plainly.
+  admin: 'passwordWithSpecialCharacter\@<&>"'''
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nifi-sensitive-property-key
+stringData:
+  nifiSensitivePropsKey: mYsUp3rS3cr3tk3y
+{%- if dimensions.use_zookeeper_manager %}
+---
+apiVersion: zookeeper.stackable.tech/v1alpha1
+kind: ZookeeperZnode
+metadata:
+  name: nifi-znode
+spec:
+  clusterRef:
+    name: zookeeper
+{%- endif %}
+---
+# The NifiCluster comes last so the ConfigMaps and Secrets it mounts already exist, which avoids a
+# pod restart the test would otherwise have to wait out.
+apiVersion: nifi.stackable.tech/v1alpha1
+kind: NifiCluster
+metadata:
+  name: nifi
+spec:
+  image:
+    productVersion: "{{ dimensions.nifi_version.version }}"
+{%- if dimensions.nifi_version.custom_image %}
+    custom: "{{ dimensions.nifi_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+{%- if dimensions.use_zookeeper_manager %}
+    zookeeperConfigMapName: nifi-znode
+{%- endif %}
+    authentication:
+      - authenticationClass: nifi-users-auth-{{ namespace }}
+    hostHeaderCheck:
+      allowAll: false
+      additionalAllowedHosts:
+        - example.com:1234
+    sensitiveProperties:
+      keySecret: nifi-sensitive-property-key
+  nodes:
+    # Three env vars covering the three cases the assertion below distinguishes: overridden by the
+    # role group, set only at role level, set only at group level.
+    envOverrides:
+      COMMON_VAR: role-value
+      ROLE_VAR: role-value
+    configOverrides:
+      nifi.properties:
+        nifi.diagnostics.on.shutdown.enabled: "true"
+        nifi.diagnostics.on.shutdown.verbose: "false"
+    roleConfig:
+      listenerClass: "{{ dimensions.listener_class }}"
+    roleGroups:
+      default:
+        replicas: 2
+        envOverrides:
+          COMMON_VAR: group-value
+          GROUP_VAR: group-value
+        configOverrides:
+          nifi.properties:
+            nifi.diagnostics.on.shutdown.enabled: "false"
+            nifi.diagnostics.on.shutdown.max.filecount: "20"
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: nifi-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+    # The operator sets this, and the restarter watches for it. Asserted here because a missing
+    # label means a config change never restarts the pods, which no other assertion would notice.
+    restarter.stackable.tech/enabled: "true"
+spec:
+  template:
+    spec:
+      # NiFi needs a long drain. A shorter value means the test would pass while a real shutdown
+      # loses in-flight flowfiles.
+      terminationGracePeriodSeconds: 300
+      containers:
+        # The container and the env entry are selected by name, so a failure names the field.
+        - name: nifi
+          env:
+            - name: COMMON_VAR
+              value: group-value
+            - name: ROLE_VAR
+              value: role-value
+            - name: GROUP_VAR
+              value: group-value
+status:
+  readyReplicas: 2
+  replicas: 2
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: nifi-node
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  expectedPods: 2
+  currentHealthy: 2
+  disruptionsAllowed: 1
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nifi-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  nifi.properties:
+    # The three configOverrides, in one place. `$jig/lines` ignores the several hundred lines
+    # between them, so a property NiFi or the operator adds does not fail this.
+    $jig/lines:
+      - "nifi.diagnostics.on.shutdown.enabled=false"
+      - "nifi.diagnostics.on.shutdown.verbose=false"
+      - "nifi.diagnostics.on.shutdown.max.filecount=20"
+---
+# A second assertion on the same ConfigMap, because one value needs two kinds of claim and a key
+# can carry only one matcher.
+#
+# `nifi.web.proxy.host` lists the generated pod hostnames *and* the additionalAllowedHosts entry, so
+# the whole line is not predictable and `$jig/lines` cannot express it. A pattern over the whole
+# value is the closest jig has: `(?s)` so `.` crosses newlines, and the anchoring jig adds means
+# both ends need `.*`.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nifi-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  nifi.properties:
+    $jig/regex: '(?s).*nifi\.web\.proxy\.host=.*example\.com:1234.*'
+---
+# The two assertions that make the dimensions mean something. Without them `use_zookeeper_manager`
+# and `listener_class` change the topology while every combination asserts the same things, so a
+# regression in either path passes.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nifi-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  # `$jig/lines` needs the lines in the order the file has them, and the operator renders
+  # nifi.properties alphabetically, so leader.election comes before state.management before
+  # zookeeper.
+  nifi.properties:
+    $jig/lines:
+{%- if dimensions.use_zookeeper_manager %}
+      - "nifi.cluster.leader.election.implementation=CuratorLeaderElectionManager"
+      - "nifi.state.management.provider.cluster=zk-provider"
+      # NiFi resolves ${env:...} at startup, so the ConfigMap holds the placeholder verbatim.
+      - "nifi.zookeeper.connect.string=${env:ZOOKEEPER_HOSTS}"
+      - "nifi.zookeeper.root.node=${env:ZOOKEEPER_CHROOT}"
+{%- else %}
+      - "nifi.cluster.leader.election.implementation=KubernetesLeaderElectionManager"
+      - "nifi.cluster.leader.election.kubernetes.lease.prefix=${env:STACKLET_NAME}"
+      - "nifi.state.management.provider.cluster=kubernetes-provider"
+{%- endif %}
+
+  # The same split again, one level down: state-management.xml names the provider class that
+  # actually implements it. Parsed as XML, so the indentation the operator emits does not matter.
+  state-management.xml:
+    $jig/xml:
+      stateManagement:
+        cluster-provider:
+{%- if dimensions.use_zookeeper_manager %}
+          id: zk-provider
+          class: org.apache.nifi.controller.state.providers.zookeeper.ZooKeeperStateProvider
+{%- else %}
+          id: kubernetes-provider
+          class: org.apache.nifi.kubernetes.state.provider.KubernetesConfigMapStateProvider
+{%- endif %}
+---
+# The Service is owned by the Listener, which the operator creates from the role's listenerClass.
+# Its type is the only externally visible difference between the two values.
+apiVersion: v1
+kind: Service
+metadata:
+  name: nifi-node
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  ports:
+    - name: https
+      port: 8443
+      protocol: TCP
+      targetPort: 8443
+{%- if dimensions.listener_class == "external-unstable" %}
+  type: NodePort
+{%- else %}
+  type: ClusterIP
+{%- endif %}

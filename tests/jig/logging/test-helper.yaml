@@ -1,0 +1,31 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: nifi-test-runner
+  labels:
+    app: nifi-test-runner
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: nifi-test-runner
+  template:
+    metadata:
+      labels:
+        app: nifi-test-runner
+    spec:
+      containers:
+        - name: nifi-test-runner
+          image: {{ consts.testing_tools_image }}
+          stdin: true
+          tty: true
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: nifi-test-runner
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1

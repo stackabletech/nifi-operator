@@ -1,0 +1,99 @@
+apiVersion: authentication.stackable.tech/v1alpha1
+kind: AuthenticationClass
+metadata:
+  # Cluster-scoped, so the name carries the namespace: two runs at once would otherwise share one
+  # object, and whichever finishes first deletes it from under the other.
+  name: simple-nifi-users-{{ namespace }}
+spec:
+  provider:
+    static:
+      userCredentialsSecret:
+        name: simple-nifi-admin-credentials
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: simple-nifi-admin-credentials
+stringData:
+  admin: supersecretpassword
+---
+# HandleHttpRequest on port 8090 -> Greet (Python, "Hello!") -> Shout (Java, upper case) ->
+# HandleHttpResponse, on every node.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nifi-flow
+data:
+  flow.json:
+    $jig/fromFile: flow.json
+---
+apiVersion: nifi.stackable.tech/v1alpha1
+kind: NifiCluster
+metadata:
+  name: test-nifi
+spec:
+  image:
+    productVersion: "{{ dimensions.nifi_version.version }}"
+{%- if dimensions.nifi_version.custom_image %}
+    custom: "{{ dimensions.nifi_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    authentication:
+      - authenticationClass: simple-nifi-users-{{ namespace }}
+    sensitiveProperties:
+      keySecret: nifi-sensitive-property-key
+      autoGenerate: true
+    # Both folders hold the processors as they were at this commit, so the case does not follow
+    # nifi-operator's main branch. They live under nifi-operator's tests/templates/kuttl, so the commit
+    # stays reachable after that directory is deleted, but moving it to a later commit loses them.
+    customComponentsGitSync:
+      # The Shout NAR, from GitHub with the system trust store.
+      - repo: https://github.com/stackabletech/nifi-operator
+        branch: ef61c87311ad2f57484c33245c9ed50908a1c785
+        gitFolder: tests/templates/kuttl/custom-components-git-sync/java-processors
+      # The Greet Python processor, through git-proxy, whose CA only the SecretClass knows.
+      - repo: https://git-proxy.{{ namespace }}.svc.cluster.local/stackabletech/nifi-operator
+        branch: ef61c87311ad2f57484c33245c9ed50908a1c785
+        gitFolder: tests/templates/kuttl/custom-components-git-sync/python-processors
+        tls:
+          verification:
+            server:
+              caCert:
+                secretClass: git-proxy-tls-{{ namespace }}
+  nodes:
+    config:
+      gracefulShutdownTimeout: 1m
+      logging:
+        enableVectorAgent: false
+    podOverrides:
+      spec:
+        initContainers:
+          # NiFi loads flow.json.gz from the database repository at its first start.
+          - name: init-flow
+            image: {{ consts.testing_tools_image }}
+            command: ["/bin/bash", "-c"]
+            args:
+              - gzip --stdout /stackable/nifi/flow/flow.json > /stackable/data/database/flow.json.gz
+            volumeMounts:
+              - name: nifi-flow
+                mountPath: /stackable/nifi/flow
+              - name: database-repository
+                mountPath: /stackable/data/database
+        volumes:
+          - name: nifi-flow
+            configMap:
+              name: nifi-flow
+    roleGroups:
+      default:
+        replicas: 2
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-nifi-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 2
+  replicas: 2

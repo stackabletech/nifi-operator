@@ -1,0 +1,52 @@
+# The claim: a resource setting can arrive three ways, the role's config, a rolegroup override of
+# it, and a Kubernetes podOverride, and each one lands where it should without leaking into the
+# others. Then the operator's heap arithmetic has to follow the memory limit it ended up with.
+#
+# With the 26.7.0 operators, run `--set nifi_version=2.9.0,zookeeper_version=3.9.5`: NiFi 2.12.0 and
+# ZooKeeper 3.9.6 have no 26.7.0 images.
+#
+# The three rolegroups and what the operator should compute for each, written once and read by
+# nifi.yaml, heap-assert.yaml and check_heap.sh.
+#
+# `heap` is 80% of the memory limit rounded down to whole MiB. It is written out rather than
+# computed here on purpose: a table that derives the expected value the same way the operator does
+# asserts nothing.
+consts:
+  rolegroups:
+    - {name: resources-from-role,          cpu_min: 500m, cpu_max: "1",   memory: 2Gi, heap: 1638}
+    - {name: resources-from-role-group,    cpu_min: 600m, cpu_max: 1100m, memory: 3Gi, heap: 2457}
+    - {name: resources-from-pod-overrides, cpu_min: 700m, cpu_max: 1200m, memory: 2Gi, heap: 1638}
+  # Set once on the role, so every rolegroup's claims have to carry it.
+  repositories: [flowfile-repository, provenance-repository, database-repository, content-repository, state-repository]
+
+dimensions:
+  # Newest only: this tests how the operator computes resources, and no assertion here could tell
+  # one NiFi version from another.
+  - nifi_version: last
+
+tasks:
+
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-nifi
+    needs: [install-zookeeper]
+    # Provisioning 15 PersistentVolumes sometimes takes a long time.
+    timeout: 30m
+    steps:
+      - manifests: nifi.yaml
+
+  # Separate from install-nifi so a failure says which half broke: the resources the operator put
+  # on the pod, or the heap it derived from them.
+  - id: check-heap
+    needs: [install-nifi]
+    timeout: 2m
+    steps:
+      - manifests: heap-assert.yaml
+      # `run:`, not `check:`: install-nifi already asserted readiness, so every JVM has started with
+      # whatever flags it was going to get.
+      - run: >
+          ./check_heap.sh {{ namespace }}
+          {% for row in consts.rolegroups %}test-nifi-node-{{ row.name }}-0:{{ row.heap }} {% endfor %}

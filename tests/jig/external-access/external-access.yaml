@@ -1,0 +1,54 @@
+# The claim: a NifiCluster whose role names a ListenerClass of its own is exposed the way that class
+# says, and NiFi answers on the address the Listener publishes.
+#
+# With the 26.7.0 operators, run `--set nifi_version=2.9.0,zookeeper_version=3.9.5`: NiFi 2.12.0 and
+# ZooKeeper 3.9.6 have no 26.7.0 images.
+#
+# The case also logs in through the published address.
+consts:
+  admin_password: 'passwordWithSpecialCharacter\@<&>"'''
+
+dimensions:
+  # Newest only: exposure is the operator's and the listener operator's doing, and no assertion here
+  # could tell one NiFi version from another.
+  - nifi_version: last
+
+tasks:
+
+  - id: setup
+    steps:
+      - manifests: limit-range.yaml
+      - manifests: listener-class.yaml
+
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-nifi
+    needs: [setup, install-zookeeper]
+    timeout: 20m
+    steps:
+      - manifests: nifi.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: test-helper.yaml
+
+  - id: login-through-listener
+    needs: [install-nifi, test-helper]
+    timeout: 5m
+    vars:
+      address: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: test-nifi-node, field: "status.ingressAddresses[0].address"}
+      port: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, name: test-nifi-node, field: "status.ingressAddresses[0].ports.https"}
+    steps:
+      # From a pod, since a node address is only reachable from inside the cluster's network.
+      # NiFi's certificate is issued by the secret operator's CA, which this pod does not have.
+      - check:
+          http: https://{{ vars.address }}:{{ vars.port }}/nifi-api/access/token
+          pod: test-nifi-0
+          insecure: true
+          method: POST
+          form: {username: admin, password: "{{ consts.admin_password }}"}
+          response: {status: 201, body: {$jig/notEmpty: true}}

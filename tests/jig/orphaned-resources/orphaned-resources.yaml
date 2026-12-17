@@ -1,0 +1,38 @@
+# The claim: removing a rolegroup from a NifiCluster removes everything the operator created for it,
+# and leaves the other rolegroup alone.
+#
+# With the 26.7.0 operators, run `--set nifi_version=2.9.0,zookeeper_version=3.9.5`: NiFi 2.12.0 and
+# ZooKeeper 3.9.6 have no 26.7.0 images.
+dimensions:
+  # Newest only: this tests rolegroup lifecycle in the operator, and no assertion here could tell
+  # one NiFi version from another.
+  - nifi_version: last
+
+tasks:
+
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-nifi
+    needs: [install-zookeeper]
+    timeout: 20m
+    steps:
+      - manifests: nifi.yaml
+
+  - id: remove-rolegroup
+    needs: [install-nifi]
+    timeout: 10m
+    steps:
+      # A merge patch, so `null` deletes the rolegroup and nothing else in the CR changes.
+      - patch:
+          apiVersion: nifi.stackable.tech/v1alpha1
+          kind: NifiCluster
+          metadata:
+            name: test-nifi
+          spec:
+            nodes:
+              roleGroups:
+                throwaway: null
+      - manifests: throwaway-gone.yaml

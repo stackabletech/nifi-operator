@@ -1,0 +1,67 @@
+apiVersion: secrets.stackable.tech/v1alpha1
+kind: SecretClass
+metadata:
+  name: opa-tls-{{ namespace }}
+spec:
+  backend:
+    autoTls:
+      ca:
+        autoGenerate: true
+        secret:
+          name: opa-tls-ca
+          namespace: "{{ namespace }}"
+---
+apiVersion: opa.stackable.tech/v1alpha1
+kind: OpaCluster
+metadata:
+  name: opa
+spec:
+  image:
+    productVersion: "{{ consts.opa_version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    tls:
+      serverSecretClass: opa-tls-{{ namespace }}
+    userInfo:
+      backend:
+        keycloak:
+          hostname: keycloak.{{ namespace }}.svc.cluster.local
+{%- if dimensions.oidc_use_tls %}
+          port: 8443
+          tls:
+            verification:
+              server:
+                caCert:
+                  secretClass: keycloak-tls-{{ namespace }}
+{%- else %}
+          port: 8080
+{%- endif %}
+          clientCredentialsSecret: user-info-fetcher-client-credentials
+          adminRealm: test
+          userRealm: test
+  servers:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default: {}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opa-nifi-rego
+  labels:
+    opa.stackable.tech/bundle: "true"
+data:
+  nifi.rego:
+    $jig/fromFile: nifi.rego
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: opa-server-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  numberReady: 1
+  desiredNumberScheduled: 1

@@ -1,0 +1,83 @@
+# Convention: snake_case for all keys, so Tera reads them with dot notation,
+# `{{ consts.zookeeper_version }}`, rather than as `{{ consts['zookeeper-version'] }}`.
+
+# A const rather than a dimension: the suite tests against the newest ZooKeeper only
+# (stackabletech/nifi-operator#998). NiFi still uses it as its state manager when
+# `use_zookeeper_manager` is true.
+consts:
+  testing_tools_image: oci.stackable.tech/sdp/testing-tools/nifi:0.3.0-stackable0.0.0-dev
+  zookeeper_version: "3.9.6"
+  # Fixture versions nothing distinguishes.
+  opa_version: "1.20.2"
+  keycloak_version: "26.8.1"
+  postgres_chart_version: "12.5.6"
+  hive_version: "4.2.1"
+  trino_version: "483"
+
+dimensions:
+  # type: image gives a dimension two fields, `.version` and `.custom_image`, so a manifest reads
+  # them separately rather than splitting a packed string.
+  #
+  # A case that needs only the newest says so itself with `- nifi_version: last`. `upgrade` is the
+  # one case that needs two at once, and it declares two values rather than two dimensions. Keep the
+  # list in version order: `last` is positional, not a semver comparison.
+  nifi_version:
+    type: image
+    values: ["2.6.0", "2.9.0", "2.12.0"]
+    default: "2.6.0"
+
+  # Which state manager NiFi uses. `false` is the Kubernetes manager, and no ZooKeeper is installed
+  # at all, so this dimension changes the topology of the case, not a field in it.
+  use_zookeeper_manager:
+    type: bool
+
+  listener_class:
+    values: ["cluster-internal", "external-unstable"]
+    default: "cluster-internal"
+
+  # Whether NiFi reaches the LDAP server over LDAPS, verified against the server's CA.
+  ldap_use_tls:
+    type: bool
+
+  # Whether NiFi and OPA reach Keycloak over HTTPS, verified against the server's CA.
+  oidc_use_tls:
+    type: bool
+
+  # Whether HDFS, the Hive metastore, Trino and NiFi authenticate to each other with Kerberos.
+  iceberg_use_kerberos:
+    type: bool
+
+# OpenShift is a detected cluster fact, not a dimension. `--fact openshift=true` exercises the
+# OpenShift path without an OpenShift cluster.
+
+presets:
+  nightly:
+    set:
+      nifi_version: last
+      ldap_use_tls: "true"
+      oidc_use_tls: "true"
+
+  # One case, everything pinned to last.
+  smoke_latest:
+    cases:
+      - smoke
+    others: last
+
+# Put on the generated namespace before any task runs.
+namespace:
+  labels:
+    - name: pod-security.kubernetes.io/enforce
+      value: privileged
+      if: facts.cluster.openshift
+
+# As stackabletech/nifi-operator tests/release.yaml. `jig run` installs those the cluster lacks.
+operators:
+  commons: 0.0.0-dev
+  secret: 0.0.0-dev
+  listener: 0.0.0-dev
+  opa: 0.0.0-dev
+  zookeeper: 0.0.0-dev
+  hdfs: 0.0.0-dev
+  hive: 0.0.0-dev
+  trino: 0.0.0-dev
+  nifi: 0.0.0-dev

@@ -1,0 +1,30 @@
+global:
+  security:
+    # Ignored by chart 12.5.6. From 16.3.0 the chart refuses the image overrides below without it.
+    allowInsecureImages: true
+image:
+  repository: bitnamilegacy/postgresql
+volumePermissions:
+  enabled: false
+  image:
+    repository: bitnamilegacy/os-shell
+  securityContext:
+    runAsUser: auto
+metrics:
+  image:
+    repository: bitnamilegacy/postgres-exporter
+primary:
+  extendedConfiguration: |
+    password_encryption=md5
+  # Branches on the detected `openshift` fact rather than on a dimension someone has to remember to
+  # pin.
+  podSecurityContext:
+    enabled: {{ not facts.cluster.openshift }}
+  containerSecurityContext: {enabled: false}
+  resources:
+    requests: {memory: "512Mi", cpu: "512m"}
+    limits: {memory: "512Mi", cpu: "1"}
+auth:
+  username: hive
+  password: hive
+  database: hive

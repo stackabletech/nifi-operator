@@ -1,0 +1,187 @@
+apiVersion: authentication.stackable.tech/v1alpha1
+kind: AuthenticationClass
+metadata:
+  # Cluster-scoped, so the name carries the namespace: two runs at once would otherwise share one
+  # object, and whichever finishes first deletes it from under the other.
+  name: simple-nifi-users-{{ namespace }}
+spec:
+  provider:
+    static:
+      userCredentialsSecret:
+        name: simple-nifi-admin-credentials
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: simple-nifi-admin-credentials
+stringData:
+  admin: supersecretpassword
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nifi-sensitive-property-key
+stringData:
+  nifiSensitivePropsKey: mYsUp3rS3cr3tk3y
+---
+apiVersion: nifi.stackable.tech/v1alpha1
+kind: NifiCluster
+metadata:
+  name: test-nifi
+spec:
+  image:
+    productVersion: "{{ dimensions.nifi_version.version }}"
+{%- if dimensions.nifi_version.custom_image %}
+    custom: "{{ dimensions.nifi_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    authentication:
+      - authenticationClass: simple-nifi-users-{{ namespace }}
+    sensitiveProperties:
+      keySecret: nifi-sensitive-property-key
+    # Only here for its containers: git-sync and its init container are two more log sources the
+    # aggregator expects events from. The folder does not exist at that commit, which git-sync does
+    # not treat as an error, so a later commit or a deleted kuttl directory changes nothing here.
+    customComponentsGitSync:
+      - repo: https://github.com/stackabletech/nifi-operator
+        branch: ef61c87311ad2f57484c33245c9ed50908a1c785
+        gitFolder: tests/templates/kuttl/custom-processors-git-sync/processors-0
+    vectorAggregatorConfigMapName: nifi-vector-aggregator-discovery
+    zookeeperConfigMapName: test-nifi-znode
+  nodes:
+    config:
+      gracefulShutdownTimeout: 1m
+    roleGroups:
+      # Logging configured through the CR.
+      automatic-log-config:
+        replicas: 1
+        config:
+          logging:
+            enableVectorAgent: true
+            containers:
+              nifi:
+                console:
+                  level: INFO
+                file:
+                  level: INFO
+                loggers:
+                  ROOT:
+                    level: INFO
+              git-sync:
+                console:
+                  level: INFO
+                file:
+                  level: INFO
+                loggers:
+                  ROOT:
+                    level: INFO
+              vector:
+                console:
+                  level: INFO
+                file:
+                  level: INFO
+                loggers:
+                  ROOT:
+                    level: INFO
+        podOverrides:
+          spec:
+            containers:
+              - name: vector
+                volumeMounts:
+                  - name: prepared-logs
+                    mountPath: /stackable/log/prepared-logs
+            volumes:
+              - name: prepared-logs
+                configMap:
+                  name: prepared-logs
+      # Logging configured by a ConfigMap the test supplies.
+      custom-log-config:
+        replicas: 1
+        config:
+          logging:
+            enableVectorAgent: true
+            containers:
+              nifi:
+                custom:
+                  configMap: nifi-log-config
+---
+#
+# The Vector sidecar on each rolegroup.
+#
+# `check-log-aggregation` proves events arrive. It cannot see an env var that leaves the agent
+# healthy while shipping unattributable events, or the agent's resources, which nothing exercises.
+# `env` and `volumeMounts` are list-maps, matched by `name` and `mountPath`.
+{% for role_group in ["automatic-log-config", "custom-log-config"] %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-nifi-node-{{ role_group }}
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  template:
+    spec:
+      # What tells the two rolegroups apart. Both produce log events, so the aggregator counters pass
+      # for an operator that ignored `custom.configMap` and generated a config anyway. An automatic
+      # rolegroup reads the generated `logback.xml` from its own ConfigMap.
+      volumes:
+        - name: log-config
+          configMap:
+{%- if role_group == "custom-log-config" %}
+            name: nifi-log-config
+{%- else %}
+            name: test-nifi-node-{{ role_group }}
+{%- endif %}
+      containers:
+        - name: vector
+          env:
+            # The sidecar finds the aggregator through the ConfigMap named in
+            # `vectorAggregatorConfigMapName`. Pointed at the wrong ConfigMap or key, vector starts,
+            # stays ready, and ships to nowhere.
+            - name: VECTOR_AGGREGATOR_ADDRESS
+              valueFrom:
+                configMapKeyRef:
+                  name: nifi-vector-aggregator-discovery
+                  key: ADDRESS
+            # What every event says it came from. The aggregator filters on the pod name, so a wrong
+            # value here passes `check-log-aggregation`.
+            - name: CLUSTER_NAME
+              value: test-nifi
+            - name: ROLE_NAME
+              value: node
+            - name: ROLE_GROUP_NAME
+              value: {{ role_group }}
+            - name: NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: LOG_DIR
+              value: /stackable/log
+            - name: DATA_DIR
+              value: /stackable/log/_vector-state
+            - name: VECTOR_CONFIG_YAML
+              value: /stackable/config/vector.yaml
+            - name: VECTOR_FILE_LOG_LEVEL
+              value: info
+            - name: VECTOR_LOG
+              value: info
+          resources:
+            limits:
+              cpu: 500m
+              memory: 128Mi
+            requests:
+              cpu: 250m
+              memory: 128Mi
+          volumeMounts:
+            - mountPath: /stackable/config/vector.yaml
+              name: config
+              readOnly: true
+              subPath: vector.yaml
+            - mountPath: /stackable/log
+              name: log
+status:
+  readyReplicas: 1
+  replicas: 1
+{% endfor %}

@@ -1,0 +1,47 @@
+# The flow provision_flow.py uploads. `program:` copies the script alone into the pod, so the data
+# file it reads arrives as a mounted ConfigMap.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: iceberg-flow
+data:
+  flow.json:
+    $jig/fromFile: flow.json
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-nifi
+  labels:
+    app: test-nifi
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: test-nifi
+  template:
+    metadata:
+      labels:
+        app: test-nifi
+    spec:
+      containers:
+        - name: test-nifi
+          image: {{ consts.testing_tools_image }}
+          command: ["sleep", "infinity"]
+          volumeMounts:
+            - name: flow
+              mountPath: /flow
+      volumes:
+        - name: flow
+          configMap:
+            name: iceberg-flow
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-nifi
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1

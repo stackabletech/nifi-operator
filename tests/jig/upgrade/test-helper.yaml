@@ -1,0 +1,53 @@
+# The flow definition flow.py uploads. `program:` copies the script alone into the pod, so the data
+# file it reads arrives as a mounted ConfigMap.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: upgrade-flow
+data:
+  generate-and-log-flowfiles.json:
+    $jig/fromFile: generate-and-log-flowfiles.json
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-nifi
+  labels:
+    app: test-nifi
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: test-nifi
+  template:
+    metadata:
+      labels:
+        app: test-nifi
+    spec:
+      containers:
+        - name: test-nifi
+          image: {{ consts.testing_tools_image }}
+          stdin: true
+          tty: true
+          env:
+            - name: NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          volumeMounts:
+            - name: flow
+              mountPath: /flow
+      volumes:
+        - name: flow
+          configMap:
+            name: upgrade-flow
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-nifi
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1

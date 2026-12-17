@@ -1,0 +1,26 @@
+---
+apiVersion: zookeeper.stackable.tech/v1alpha1
+kind: ZookeeperCluster
+metadata:
+  name: zookeeper
+spec:
+  image:
+    productVersion: "{{ consts.zookeeper_version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig: {}
+  servers:
+    roleConfig:
+      listenerClass: "{{ dimensions.listener_class }}"
+    roleGroups:
+      default:
+        replicas: 1
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: zookeeper-server-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1

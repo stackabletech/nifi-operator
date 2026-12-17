@@ -1,0 +1,105 @@
+apiVersion: authentication.stackable.tech/v1alpha1
+kind: AuthenticationClass
+metadata:
+  # Cluster-scoped, so the name carries the namespace: two runs at once would otherwise share one
+  # object, and whichever finishes first deletes it from under the other.
+  name: nifi-oidc-{{ namespace }}
+spec:
+  provider:
+    oidc:
+      hostname: keycloak.{{ namespace }}.svc.cluster.local
+      rootPath: /realms/test/
+      principalClaim: preferred_username
+      scopes:
+        - openid
+        - email
+        - profile
+{%- if dimensions.oidc_use_tls %}
+      port: 8443
+      tls:
+        verification:
+          server:
+            caCert:
+              secretClass: keycloak-tls-{{ namespace }}
+{%- else %}
+      port: 8080
+      tls: null
+{%- endif %}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nifi-sensitive-property-key
+stringData:
+  nifiSensitivePropsKey: mYsUp3rS3cr3tk3y
+---
+# Process groups A, B and C, whose instance identifiers nifi.rego and check_access.py name.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nifi-flow
+data:
+  flow.json:
+    $jig/fromFile: flow.json
+---
+apiVersion: nifi.stackable.tech/v1alpha1
+kind: NifiCluster
+metadata:
+  name: test-nifi
+spec:
+  image:
+    productVersion: "{{ dimensions.nifi_version.version }}"
+{%- if dimensions.nifi_version.custom_image %}
+    custom: "{{ dimensions.nifi_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    authentication:
+      - authenticationClass: nifi-oidc-{{ namespace }}
+        oidc:
+          clientCredentialsSecret: nifi-client-credentials
+    authorization:
+      opa:
+        configMapName: opa
+        package: my_nifi_package
+        cache:
+          entryTimeToLive: 5s
+          maxEntries: 10
+    sensitiveProperties:
+      keySecret: nifi-sensitive-property-key
+  nodes:
+    config:
+      gracefulShutdownTimeout: 1m
+      logging:
+        enableVectorAgent: false
+    podOverrides:
+      spec:
+        initContainers:
+          # NiFi loads flow.json.gz from the database repository at its first start.
+          - name: init-flow
+            image: {{ consts.testing_tools_image }}
+            command: ["/bin/bash", "-c"]
+            args:
+              - gzip --stdout /stackable/nifi/flow/flow.json > /stackable/data/database/flow.json.gz
+            volumeMounts:
+              - name: nifi-flow
+                mountPath: /stackable/nifi/flow
+              - name: database-repository
+                mountPath: /stackable/data/database
+        volumes:
+          - name: nifi-flow
+            configMap:
+              name: nifi-flow
+    roleGroups:
+      default:
+        replicas: 1
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-nifi-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1
