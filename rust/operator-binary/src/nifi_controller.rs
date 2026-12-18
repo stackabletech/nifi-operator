@@ -26,9 +26,10 @@ use strum::{EnumDiscriminants, IntoStaticStr};
 use crate::{
     NIFI_OPERATOR_NAME,
     controller::{
+        Applied, KubernetesResources, ValidatedCluster,
         apply::{self, Applier},
         build, dereference,
-        update_status::{self, update_status},
+        update_status::{self, update_status, update_status_after_error},
         validate,
     },
     crd::v1alpha1,
@@ -86,37 +87,57 @@ pub async fn reconcile_nifi(
         return Ok(Action::await_change());
     }
 
-    let nifi = nifi
-        .0
-        .as_ref()
-        .map_err(error_boundary::InvalidObject::clone)
-        .context(InvalidNifiClusterSnafu)?;
-
     let client = &ctx.client;
 
-    // dereference (client required)
-    let dereferenced_objects = dereference::dereference(client, nifi)
+    // The steps which can fail are run in a block, so that `?` leaves only the block and the
+    // status is still updated afterwards.
+    let result: Result<(
+        &v1alpha1::NifiCluster,
+        ValidatedCluster,
+        KubernetesResources<Applied>,
+    )> = async {
+        let nifi = nifi
+            .0
+            .as_ref()
+            .map_err(error_boundary::InvalidObject::clone)
+            .context(InvalidNifiClusterSnafu)?;
+
+        // dereference (client required)
+        let dereferenced_objects = dereference::dereference(client, nifi)
+            .await
+            .context(DereferenceSnafu)?;
+
+        // validate (no Kubernetes API calls required)
+        let validated_cluster =
+            validate::validate(nifi, &dereferenced_objects, &ctx.operator_environment)
+                .context(ValidateClusterSnafu)?;
+
+        // build (no Kubernetes API calls required)
+        let resources = build::build(&validated_cluster).context(BuildResourcesSnafu)?;
+
+        // apply (client required)
+        let applied = Applier::new(
+            client,
+            &validated_cluster,
+            ClusterResourceApplyStrategy::from(&nifi.spec.cluster_operation),
+            &nifi.spec.object_overrides,
+        )
+        .apply(resources)
         .await
-        .context(DereferenceSnafu)?;
+        .context(ApplyResourcesSnafu)?;
 
-    // validate (no Kubernetes API calls required)
-    let validated_cluster =
-        validate::validate(nifi, &dereferenced_objects, &ctx.operator_environment)
-            .context(ValidateClusterSnafu)?;
+        Ok((nifi, validated_cluster, applied))
+    }
+    .await;
 
-    // build (no Kubernetes API calls required)
-    let resources = build::build(&validated_cluster).context(BuildResourcesSnafu)?;
-
-    // apply (client required)
-    let applied = Applier::new(
-        client,
-        &validated_cluster,
-        ClusterResourceApplyStrategy::from(&nifi.spec.cluster_operation),
-        &nifi.spec.object_overrides,
-    )
-    .apply(resources)
-    .await
-    .context(ApplyResourcesSnafu)?;
+    let (nifi, validated_cluster, applied) = match result {
+        Ok(reconciled) => reconciled,
+        Err(error) => {
+            // update status (client required)
+            update_status_after_error(client, &nifi).await;
+            return Err(error);
+        }
+    };
 
     // update status (client required)
     update_status(client, nifi, &validated_cluster, &applied)
