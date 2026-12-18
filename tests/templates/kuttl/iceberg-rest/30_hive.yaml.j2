@@ -1,5 +1,5 @@
 ---
-apiVersion: hive.stackable.tech/v1alpha1
+apiVersion: hive.stackable.tech/v1alpha2
 kind: HiveCluster
 metadata:
   name: hive
@@ -13,6 +13,15 @@ spec:
 {% endif %}
     pullPolicy: IfNotPresent
   clusterConfig:
+    thriftApi:
+      enabled: false
+    icebergRestCatalog:
+      enabled: true
+      authentication:
+        # See https://hive.apache.org/docs/latest/admin/oauth2/keycloak/
+        oAuth2:
+          issuerUrl: https://keycloak.$NAMESPACE.svc.cluster.local:8443/realms/test
+          audience: hive-metastore
     metadataDatabase:
       postgresql:
         host: postgresql
@@ -20,6 +29,8 @@ spec:
         credentialsSecretName: postgres-credentials
     s3:
       reference: garage
+    warehouseDir: s3a://demo/lakehouse
+    warehouseExternalDir: s3a://demo/lakehouse/external
 {% if lookup('env', 'VECTOR_AGGREGATOR') %}
     vectorAggregatorConfigMapName: vector-aggregator-discovery
 {% endif %}
@@ -27,17 +38,6 @@ spec:
     config:
       logging:
         enableVectorAgent: {{ lookup('env', 'VECTOR_AGGREGATOR') | length > 0 }}
-    configOverrides:
-      hive-site.xml:
-        # See https://hive.apache.org/docs/latest/admin/oauth2/keycloak/
-        # for Hive metastore and Keycloak setup.
-        metastore.catalog.servlet.port: "9001"
-        metastore.catalog.servlet.auth: oauth2
-        metastore.catalog.servlet.auth.oauth2.issuer: https://keycloak.$NAMESPACE.svc.cluster.local:8443/realms/test
-        metastore.catalog.servlet.auth.oauth2.audience: hive-metastore
-
-        hive.metastore.warehouse.dir: s3a://demo/lakehouse
-        hive.metastore.warehouse.external.dir: s3a://demo/lakehouse
     roleGroups:
       default:
         replicas: 1
