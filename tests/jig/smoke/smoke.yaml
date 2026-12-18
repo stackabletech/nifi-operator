@@ -31,8 +31,10 @@ tasks:
       - check: |
           kubectl exec -n {{ namespace }} --container nifi nifi-node-default-0 -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
 
+  # After the checks on node-0: the new replica count changes nifi.properties, so the restarter
+  # rolls every pod, node-0 included.
   - id: scale-up
-    needs: [install-nifi]
+    needs: [check-containerdebug, check-authentication]
     timeout: 20m
     steps:
       - patch:

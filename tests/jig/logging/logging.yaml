@@ -38,7 +38,7 @@ tasks:
   - id: test-helper
     timeout: 5m
     steps:
-      - manifests: test-helper.yaml
+      - manifests: ../test-helper.yaml
 
   - id: check-log-aggregation
     needs: [install-nifi, test-helper]
@@ -46,4 +46,4 @@ tasks:
     steps:
       - check:
           program: test_log_aggregation.py
-          pod: nifi-test-runner-0
+          pod: test-nifi-0

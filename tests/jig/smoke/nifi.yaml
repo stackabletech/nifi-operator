@@ -132,6 +132,8 @@ data:
       - "nifi.diagnostics.on.shutdown.enabled=false"
       - "nifi.diagnostics.on.shutdown.verbose=false"
       - "nifi.diagnostics.on.shutdown.max.filecount=20"
+      # The replica count, which spares NiFi waiting out its flow election timeout at startup.
+      - "nifi.cluster.flow.election.max.candidates=2"
 ---
 # A second document, because a key takes one matcher. `nifi.web.proxy.host` also lists generated
 # hostnames, so only a pattern can match the additionalAllowedHosts entry in it.
@@ -179,6 +181,21 @@ data:
           id: kubernetes-provider
           class: org.apache.nifi.kubernetes.state.provider.KubernetesConfigMapStateProvider
 {%- endif %}
+---
+# What Prometheus scrape configs select on. The metrics check in smoke.yaml reaches the port
+# directly, so it passes without these.
+apiVersion: v1
+kind: Service
+metadata:
+  name: nifi-node-default-metrics
+  labels:
+    jig.stackable.tech/assertion: match
+    prometheus.io/scrape: "true"
+  annotations:
+    prometheus.io/path: /nifi-api/flow/metrics/prometheus
+    prometheus.io/port: "8443"
+    prometheus.io/scheme: https
+    prometheus.io/scrape: "true"
 ---
 # What `listener_class` changes: the type of the Listener's Service.
 apiVersion: v1

@@ -21,7 +21,7 @@ tasks:
   - id: install-zookeeper
     timeout: 10m
     steps:
-      - manifests: zookeeper.yaml
+      - manifests: ../zookeeper.yaml
 
   - id: install-nifi
     needs: [install-openldap, install-zookeeper]

@@ -28,7 +28,7 @@ spec:
             initialAdminUser: "cn=integrationtest,ou=my users,dc=example,dc=org"
     sensitiveProperties:
       keySecret: nifi-sensitive-property-key
-    zookeeperConfigMapName: nifi-with-ldap-znode
+    zookeeperConfigMapName: test-nifi-znode
   nodes:
     config:
       gracefulShutdownTimeout: 1m
