@@ -83,7 +83,7 @@ spec:
             - |
               test -e /var/kerberos/krb5kdc/principal || kdb5_util create -s -P asdf
               kadmin.local get_principal -terse root/admin || kadmin.local add_principal -pw asdf root/admin
-              # Password and enctype have to match the keytab in kerberos-secretclass.yaml.
+              # Password and enctype have to match the `secret-operator-keytab` Secret below.
               kadmin.local get_principal -terse stackable-secret-operator || kadmin.local add_principal -e aes256-cts-hmac-sha384-192:normal -pw asdf stackable-secret-operator
           env:
             - name: KRB5_CONFIG

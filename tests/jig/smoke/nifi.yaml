@@ -155,7 +155,6 @@ metadata:
   labels:
     jig.stackable.tech/assertion: match
 data:
-  # In file order, which is alphabetical.
   nifi.properties:
     $jig/lines:
 {%- if dimensions.use_zookeeper_manager %}

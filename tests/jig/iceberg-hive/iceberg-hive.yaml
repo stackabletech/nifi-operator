@@ -6,7 +6,7 @@ consts:
   nifi_iceberg_version: "2.6.0"
   hdfs_version: "3.5.0"
   krb5_image_tag: 1.21.1-stackable26.7.0
-  # Written into the flow with Kerberos, so it cannot vary.
+  # Written into the flow with Kerberos and into the KDC admin keytab, so it cannot vary.
   kerberos_realm: PROD.MYCORP
   # The flows set no region, and Hadoop's S3 client falls back to us-east-2 for a non-AWS endpoint.
   s3_region: us-east-2
