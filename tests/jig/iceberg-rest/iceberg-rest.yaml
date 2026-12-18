@@ -3,9 +3,11 @@
 consts:
   # The region flow.json signs its S3 requests with.
   s3_region: region-1
-  # The released image, not the dev build: the dev build's REST catalog fails CREATE TABLE because its
-  # s3a buffer dir ${env.LOCAL_DIRS:-...} is never expanded, and this case is about NiFi, not Hive.
-  hive_image: oci.stackable.tech/sdp/hive:4.2.1-stackable26.11.0
+  # The SDP release whose Hive image hive.yaml runs instead of the dev build. The dev build's REST
+  # catalog fails CREATE TABLE because its s3a buffer dir ${env.LOCAL_DIRS:-...} is never expanded,
+  # and this case is about NiFi, not Hive. Drop this and the `custom:` in hive.yaml once the dev build
+  # is fixed.
+  hive_image_release: "26.11.0"
 
 dimensions:
   # The flow's Iceberg services are not in 2.6.0. A case can narrow a dimension only to `last`, so

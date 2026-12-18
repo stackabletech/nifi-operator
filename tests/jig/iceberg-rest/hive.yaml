@@ -14,7 +14,7 @@ metadata:
 spec:
   image:
     productVersion: "{{ consts.hive_version }}"
-    custom: "{{ consts.hive_image }}"
+    custom: "oci.stackable.tech/sdp/hive:{{ consts.hive_version }}-stackable{{ consts.hive_image_release }}"
     pullPolicy: IfNotPresent
   clusterConfig:
     metadataDatabase:

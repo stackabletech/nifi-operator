@@ -92,6 +92,9 @@ metadata:
     # Without it a config change never restarts the pods, which no other assertion would notice.
     restarter.stackable.tech/enabled: "true"
 spec:
+  # Readiness needs a connected cluster, so OrderedReady would hold node-1 until node-0 waits out
+  # the flow election timeout alone. Only startup time would show it.
+  podManagementPolicy: Parallel
   template:
     spec:
       # NiFi needs a long drain, or a shutdown loses in-flight flowfiles.
@@ -134,18 +137,15 @@ data:
       - "nifi.diagnostics.on.shutdown.max.filecount=20"
       # The replica count, which spares NiFi waiting out its flow election timeout at startup.
       - "nifi.cluster.flow.election.max.candidates=2"
----
-# A second document, because a key takes one matcher. `nifi.web.proxy.host` also lists generated
-# hostnames, so only a pattern can match the additionalAllowedHosts entry in it.
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: nifi-node-default
-  labels:
-    jig.stackable.tech/assertion: match
-data:
-  nifi.properties:
-    $jig/regex: '(?s).*nifi\.web\.proxy\.host=.*example\.com:1234.*'
+      # The listener address NiFi resolves at startup, then the additionalAllowedHosts, sorted.
+      - "nifi.web.proxy.host=${env:LISTENER_DEFAULT_ADDRESS}:${env:LISTENER_DEFAULT_PORT_HTTPS},example.com:1234"
+      # 90% of the default flowfile (1Gi) and provenance (2Gi) repository volumes.
+      - "nifi.flow.configuration.archive.max.storage=921.6MB"
+      - "nifi.provenance.repository.max.storage.size=1843.2MB"
+  bootstrap.conf:
+    $jig/lines:
+      # The default gracefulShutdownTimeout of 5m.
+      - "graceful.shutdown.seconds=300"
 ---
 # What `use_zookeeper_manager` changes. Without it every combination asserts the same things.
 apiVersion: v1
