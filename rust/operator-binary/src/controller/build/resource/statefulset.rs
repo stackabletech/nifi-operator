@@ -29,10 +29,7 @@ use stackable_operator::{
         apimachinery::pkg::apis::meta::v1::LabelSelector,
     },
     memory::{BinaryMultiple, MemoryQuantity},
-    product_logging::{
-        self,
-        framework::{create_vector_shutdown_file_command, remove_vector_shutdown_file_command},
-    },
+    product_logging::{self, framework::manage_vector_shutdown_file_command},
     utils::COMMON_BASH_TRAP_FUNCTIONS,
     v2::{
         builder::pod::container::{EnvVarName, EnvVarSet, new_container_builder},
@@ -416,23 +413,20 @@ pub(crate) fn build_node_rolegroup_statefulset(
 
     let nifi_args = vec![formatdoc! {"
             {COMMON_BASH_TRAP_FUNCTIONS}
-            {remove_vector_shutdown_file_command}
+            {manage_vector_shutdown_file_command}
             prepare_signal_handlers
             mkdir --parents \"${file_log_directory}\" || true
             {containerdebug_command}
             bin/nifi.sh run &
             wait_for_termination $!
-            {create_vector_shutdown_file_command}
             ",
-    remove_vector_shutdown_file_command =
-        remove_vector_shutdown_file_command(STACKABLE_LOG_DIR),
+    manage_vector_shutdown_file_command =
+        manage_vector_shutdown_file_command(STACKABLE_LOG_DIR),
     file_log_directory = FILE_LOG_DIRECTORY_ENV.as_ref(),
     containerdebug_command = merged_config
         .containerdebug
         .background_command(STACKABLE_LOG_DIR)
         .unwrap_or_default(),
-    create_vector_shutdown_file_command =
-        create_vector_shutdown_file_command(STACKABLE_LOG_DIR),
     }];
 
     let container_nifi = container_nifi_builder
