@@ -9,10 +9,10 @@ All notable changes to this project will be documented in this file.
 - Add the `config.containerdebug` field to roles and role groups ([#1023]).
 - Add `status.observedGeneration` to the status of the NifiCluster. It is the
   `metadata.generation` which was last reconciled successfully. If it is lower than the current
-  one, then the current spec is not applied ([#XXXX]).
+  one, then the current spec is not applied ([#824]).
 - Add `status.reconciledByOperatorVersion` to the status of the NifiCluster. It is the version of
   the operator which last reconciled the cluster successfully, so it shows whether the cluster
-  was reconciled after an operator upgrade ([#XXXX]).
+  was reconciled after an operator upgrade ([#824]).
 
 ### Changed
 
@@ -34,11 +34,11 @@ All notable changes to this project will be documented in this file.
 - Update the conditions of the NifiCluster if the reconciliation failed. Before, they kept
   showing the state of the last successful reconciliation, e.g. `Available=True` or
   `ReconciliationPaused=True`. The error itself is not part of the status, it is only published
-  as an Event ([#XXXX]).
+  as an Event ([#824]).
 
 [#1023]: https://github.com/stackabletech/nifi-operator/pull/1023
 [#1034]: https://github.com/stackabletech/nifi-operator/pull/1034
-[#XXXX]: https://github.com/stackabletech/nifi-operator/pull/XXXX
+[#824]: https://github.com/stackabletech/nifi-operator/pull/824
 
 ## [26.11.0] - 2026-11-20
 
