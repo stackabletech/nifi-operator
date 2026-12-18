@@ -137,7 +137,8 @@ data:
       - "nifi.diagnostics.on.shutdown.max.filecount=20"
       # The replica count, which spares NiFi waiting out its flow election timeout at startup.
       - "nifi.cluster.flow.election.max.candidates=2"
-      # The listener address NiFi resolves at startup, then the additionalAllowedHosts, sorted.
+      # The listener address the prepare container templates in at startup, then the
+      # additionalAllowedHosts, sorted.
       - "nifi.web.proxy.host=${env:LISTENER_DEFAULT_ADDRESS}:${env:LISTENER_DEFAULT_PORT_HTTPS},example.com:1234"
       # 90% of the default flowfile (1Gi) and provenance (2Gi) repository volumes.
       - "nifi.flow.configuration.archive.max.storage=921.6MB"
@@ -160,7 +161,8 @@ data:
 {%- if dimensions.use_zookeeper_manager %}
       - "nifi.cluster.leader.election.implementation=CuratorLeaderElectionManager"
       - "nifi.state.management.provider.cluster=zk-provider"
-      # NiFi resolves ${env:...} at startup, so the ConfigMap holds the placeholder verbatim.
+      # The prepare container templates ${env:...} at startup, so the ConfigMap holds the
+      # placeholder verbatim.
       - "nifi.zookeeper.connect.string=${env:ZOOKEEPER_HOSTS}"
       - "nifi.zookeeper.root.node=${env:ZOOKEEPER_CHROOT}"
 {%- else %}
