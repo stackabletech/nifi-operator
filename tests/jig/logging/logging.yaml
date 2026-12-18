@@ -1,0 +1,49 @@
+# NiFi's log output reaches a Vector aggregator in the expected shape, for automatic and custom log
+# configuration: the aggregator counts events per pod and container, and every counter has to move.
+# The only case with a Vector agent, so it also asserts the sidecar. The agent's `vector.yaml` is not
+# compared: a wrong source, input or endpoint stops events arriving, which the counters show.
+dimensions:
+  # Every version, because each writes its own logback output for the aggregator to parse.
+  - nifi_version
+
+tasks:
+
+  - id: install-vector-aggregator
+    timeout: 10m
+    steps:
+      - helm:
+          release: nifi-vector-aggregator
+          chart: vector
+          repo: https://helm.vector.dev
+          version: "0.58.0"
+          values: vector-aggregator-values.yaml
+      # `helm:` never waits, so this is the one deadline for the aggregator.
+      - manifests: vector-aggregator-assert.yaml
+
+  - id: prepared-logs
+    steps:
+      - manifests: log-config.yaml
+
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-nifi
+    needs: [install-vector-aggregator, prepared-logs, install-zookeeper]
+    timeout: 20m
+    steps:
+      - manifests: nifi.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: ../test-helper.yaml
+
+  - id: check-log-aggregation
+    needs: [install-nifi, test-helper]
+    timeout: 5m
+    steps:
+      - check:
+          program: test_log_aggregation.py
+          pod: test-nifi-0

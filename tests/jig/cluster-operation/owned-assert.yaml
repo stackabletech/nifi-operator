@@ -1,0 +1,113 @@
+# Every object the delete-owned-resources sweep has to reach. Asserted first because a `delete:`
+# step only fails when it matches nothing, so an object that lost its labels or owner would slip by.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-nifi-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: test-nifi
+    app.kubernetes.io/managed-by: nifi.stackable.tech_nificluster
+  ownerReferences:
+    - apiVersion: nifi.stackable.tech/v1alpha1
+      controller: true
+      kind: NifiCluster
+      name: test-nifi
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: test-nifi-serviceaccount
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: test-nifi
+    app.kubernetes.io/managed-by: nifi.stackable.tech_nificluster
+  ownerReferences:
+    - apiVersion: nifi.stackable.tech/v1alpha1
+      controller: true
+      kind: NifiCluster
+      name: test-nifi
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: test-nifi-rolebinding
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: test-nifi
+    app.kubernetes.io/managed-by: nifi.stackable.tech_nificluster
+  ownerReferences:
+    - apiVersion: nifi.stackable.tech/v1alpha1
+      controller: true
+      kind: NifiCluster
+      name: test-nifi
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: test-nifi-node
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: test-nifi
+    app.kubernetes.io/managed-by: nifi.stackable.tech_nificluster
+  ownerReferences:
+    - apiVersion: nifi.stackable.tech/v1alpha1
+      controller: true
+      kind: NifiCluster
+      name: test-nifi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-nifi-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: test-nifi
+    app.kubernetes.io/managed-by: nifi.stackable.tech_nificluster
+  ownerReferences:
+    - apiVersion: nifi.stackable.tech/v1alpha1
+      controller: true
+      kind: NifiCluster
+      name: test-nifi
+---
+apiVersion: listeners.stackable.tech/v1alpha1
+kind: Listener
+metadata:
+  name: test-nifi-node
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: test-nifi
+    app.kubernetes.io/managed-by: nifi.stackable.tech_nificluster
+  ownerReferences:
+    - apiVersion: nifi.stackable.tech/v1alpha1
+      controller: true
+      kind: NifiCluster
+      name: test-nifi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-nifi-node-default-headless
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: test-nifi
+    app.kubernetes.io/managed-by: nifi.stackable.tech_nificluster
+  ownerReferences:
+    - apiVersion: nifi.stackable.tech/v1alpha1
+      controller: true
+      kind: NifiCluster
+      name: test-nifi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-nifi-node-default-metrics
+  labels:
+    jig.stackable.tech/assertion: match
+    app.kubernetes.io/instance: test-nifi
+    app.kubernetes.io/managed-by: nifi.stackable.tech_nificluster
+  ownerReferences:
+    - apiVersion: nifi.stackable.tech/v1alpha1
+      controller: true
+      kind: NifiCluster
+      name: test-nifi

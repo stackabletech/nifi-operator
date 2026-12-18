@@ -1,0 +1,60 @@
+# NiFi behind an LDAP AuthenticationClass lets the directory's user in with the right password and
+# refuses the wrong one, over plain LDAP and over LDAPS.
+consts:
+  ldap_password: 'bindPasswordWithSpecialCharacter\@<&>"'''
+
+dimensions:
+  - nifi_version
+  - ldap_use_tls
+
+tasks:
+
+  - id: install-openldap
+    timeout: 5m
+    steps:
+      - manifests: openldap.yaml
+      - check:
+          program: check_bind.sh
+          pod: openldap-0
+          args: ["{{ namespace }}", "{{ consts.ldap_password }}"]
+
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-nifi
+    needs: [install-openldap, install-zookeeper]
+    timeout: 20m
+    steps:
+      - manifests: authentication.yaml
+      - manifests: nifi.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: ../test-helper.yaml
+
+  - id: login
+    needs: [install-nifi, test-helper]
+    timeout: 5m
+    steps:
+      - check:
+          program: "{{ test_dir }}/check_cluster.py"
+          pod: test-nifi-0
+          args:
+            - https://test-nifi-node-default-1.test-nifi-node-default-headless.{{ namespace }}.svc.cluster.local:8443
+            - integrationtest
+            - "{{ consts.ldap_password }}"
+            - "2"
+      # `insecure`, because this pod lacks the secret operator's CA.
+      - check:
+          http: https://test-nifi-node-default-1.test-nifi-node-default-headless.{{ namespace }}.svc.cluster.local:8443/nifi-api/access/token
+          pod: test-nifi-0
+          insecure: true
+          method: POST
+          form: {username: integrationtest, password: "wrong-{{ consts.ldap_password }}"}
+          response: {status: 400, body: The supplied username and password are not valid.}
+        control:
+          form: {username: integrationtest, password: "{{ consts.ldap_password }}"}
+          response: {status: 201, body: {$jig/notEmpty: true}}

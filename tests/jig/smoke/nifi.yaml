@@ -1,0 +1,218 @@
+---
+apiVersion: authentication.stackable.tech/v1alpha1
+kind: AuthenticationClass
+metadata:
+  # Suffixed, because AuthenticationClass is cluster-scoped.
+  name: nifi-users-auth-{{ namespace }}
+spec:
+  provider:
+    static:
+      userCredentialsSecret:
+        name: nifi-users
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nifi-users
+stringData:
+  # Characters that break shell and XML quoting, plus the trailing newline a Secret created from a
+  # file usually has. The logins send `consts.admin_password` without it.
+  admin: >
+    passwordWithSpecialCharacter\@<&>"'
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nifi-sensitive-property-key
+stringData:
+  nifiSensitivePropsKey: mYsUp3rS3cr3tk3y
+{%- if dimensions.use_zookeeper_manager %}
+---
+apiVersion: zookeeper.stackable.tech/v1alpha1
+kind: ZookeeperZnode
+metadata:
+  name: nifi-znode
+spec:
+  clusterRef:
+    name: zookeeper
+{%- endif %}
+---
+# Last, so what it mounts already exists and the pods need no restart.
+apiVersion: nifi.stackable.tech/v1alpha1
+kind: NifiCluster
+metadata:
+  name: nifi
+spec:
+  image:
+    productVersion: "{{ dimensions.nifi_version.version }}"
+{%- if dimensions.nifi_version.custom_image %}
+    custom: "{{ dimensions.nifi_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+{%- if dimensions.use_zookeeper_manager %}
+    zookeeperConfigMapName: nifi-znode
+{%- endif %}
+    authentication:
+      - authenticationClass: nifi-users-auth-{{ namespace }}
+    hostHeaderCheck:
+      allowAll: false
+      additionalAllowedHosts:
+        - example.com:1234
+    sensitiveProperties:
+      keySecret: nifi-sensitive-property-key
+  nodes:
+    # Overridden by the role group, role only, group only.
+    envOverrides:
+      COMMON_VAR: role-value
+      ROLE_VAR: role-value
+    configOverrides:
+      nifi.properties:
+        nifi.diagnostics.on.shutdown.enabled: "true"
+        nifi.diagnostics.on.shutdown.verbose: "false"
+    roleConfig:
+      listenerClass: "{{ dimensions.listener_class }}"
+    roleGroups:
+      default:
+        replicas: 2
+        envOverrides:
+          COMMON_VAR: group-value
+          GROUP_VAR: group-value
+        configOverrides:
+          nifi.properties:
+            nifi.diagnostics.on.shutdown.enabled: "false"
+            nifi.diagnostics.on.shutdown.max.filecount: "20"
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: nifi-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+    # Without it a config change never restarts the pods, which no other assertion would notice.
+    restarter.stackable.tech/enabled: "true"
+spec:
+  # Readiness needs a connected cluster, so OrderedReady would hold node-1 until node-0 waits out
+  # the flow election timeout alone. Only startup time would show it.
+  podManagementPolicy: Parallel
+  template:
+    spec:
+      # NiFi needs a long drain, or a shutdown loses in-flight flowfiles.
+      terminationGracePeriodSeconds: 300
+      containers:
+        - name: nifi
+          env:
+            - name: COMMON_VAR
+              value: group-value
+            - name: ROLE_VAR
+              value: role-value
+            - name: GROUP_VAR
+              value: group-value
+status:
+  readyReplicas: 2
+  replicas: 2
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: nifi-node
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  expectedPods: 2
+  currentHealthy: 2
+  disruptionsAllowed: 1
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nifi-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  nifi.properties:
+    $jig/lines:
+      - "nifi.diagnostics.on.shutdown.enabled=false"
+      - "nifi.diagnostics.on.shutdown.verbose=false"
+      - "nifi.diagnostics.on.shutdown.max.filecount=20"
+      # The replica count, which spares NiFi waiting out its flow election timeout at startup.
+      - "nifi.cluster.flow.election.max.candidates=2"
+      # The listener address the prepare container templates in at startup, then the
+      # additionalAllowedHosts, sorted.
+      - "nifi.web.proxy.host=${env:LISTENER_DEFAULT_ADDRESS}:${env:LISTENER_DEFAULT_PORT_HTTPS},example.com:1234"
+      # 90% of the default flowfile (1Gi) and provenance (2Gi) repository volumes.
+      - "nifi.flow.configuration.archive.max.storage=921.6MB"
+      - "nifi.provenance.repository.max.storage.size=1843.2MB"
+  bootstrap.conf:
+    $jig/lines:
+      # The default gracefulShutdownTimeout of 5m.
+      - "graceful.shutdown.seconds=300"
+---
+# What `use_zookeeper_manager` changes. Without it every combination asserts the same things.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nifi-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  nifi.properties:
+    $jig/lines:
+{%- if dimensions.use_zookeeper_manager %}
+      - "nifi.cluster.leader.election.implementation=CuratorLeaderElectionManager"
+      - "nifi.state.management.provider.cluster=zk-provider"
+      # The prepare container templates ${env:...} at startup, so the ConfigMap holds the
+      # placeholder verbatim.
+      - "nifi.zookeeper.connect.string=${env:ZOOKEEPER_HOSTS}"
+      - "nifi.zookeeper.root.node=${env:ZOOKEEPER_CHROOT}"
+{%- else %}
+      - "nifi.cluster.leader.election.implementation=KubernetesLeaderElectionManager"
+      - "nifi.cluster.leader.election.kubernetes.lease.prefix=${env:STACKLET_NAME}"
+      - "nifi.state.management.provider.cluster=kubernetes-provider"
+{%- endif %}
+
+  state-management.xml:
+    $jig/xml:
+      stateManagement:
+        cluster-provider:
+{%- if dimensions.use_zookeeper_manager %}
+          id: zk-provider
+          class: org.apache.nifi.controller.state.providers.zookeeper.ZooKeeperStateProvider
+{%- else %}
+          id: kubernetes-provider
+          class: org.apache.nifi.kubernetes.state.provider.KubernetesConfigMapStateProvider
+{%- endif %}
+---
+# What Prometheus scrape configs select on. The metrics check in smoke.yaml reaches the port
+# directly, so it passes without these.
+apiVersion: v1
+kind: Service
+metadata:
+  name: nifi-node-default-metrics
+  labels:
+    jig.stackable.tech/assertion: match
+    prometheus.io/scrape: "true"
+  annotations:
+    prometheus.io/path: /nifi-api/flow/metrics/prometheus
+    prometheus.io/port: "8443"
+    prometheus.io/scheme: https
+    prometheus.io/scrape: "true"
+---
+# What `listener_class` changes: the type of the Listener's Service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: nifi-node
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  ports:
+    - name: https
+      port: 8443
+      protocol: TCP
+      targetPort: 8443
+{%- if dimensions.listener_class == "external-unstable" %}
+  type: NodePort
+{%- else %}
+  type: ClusterIP
+{%- endif %}

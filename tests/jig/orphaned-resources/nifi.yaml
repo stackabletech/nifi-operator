@@ -1,0 +1,102 @@
+apiVersion: authentication.stackable.tech/v1alpha1
+kind: AuthenticationClass
+metadata:
+  # Suffixed, because AuthenticationClass is cluster-scoped.
+  name: simple-nifi-users-{{ namespace }}
+spec:
+  provider:
+    static:
+      userCredentialsSecret:
+        name: simple-nifi-admin-credentials
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: simple-nifi-admin-credentials
+stringData:
+  admin: supersecretpassword
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nifi-sensitive-property-key
+stringData:
+  nifiSensitivePropsKey: mYsUp3rS3cr3tk3y
+---
+# `remove-rolegroup` deletes `throwaway`; `default` is the control that has to survive it.
+apiVersion: nifi.stackable.tech/v1alpha1
+kind: NifiCluster
+metadata:
+  name: test-nifi
+spec:
+  image:
+    productVersion: "{{ dimensions.nifi_version.version }}"
+{%- if dimensions.nifi_version.custom_image %}
+    custom: "{{ dimensions.nifi_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    authentication:
+      - authenticationClass: simple-nifi-users-{{ namespace }}
+    sensitiveProperties:
+      keySecret: nifi-sensitive-property-key
+    zookeeperConfigMapName: test-nifi-znode
+  nodes:
+    config:
+      gracefulShutdownTimeout: 1m
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 2
+      throwaway:
+        replicas: 1
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-nifi-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 2
+  replicas: 2
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-nifi-node-throwaway
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1
+# Present before the removal, so their absence afterwards is the operator's doing.
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: test-nifi-node-throwaway-0
+  labels:
+    jig.stackable.tech/assertion: match
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-nifi-node-throwaway
+  labels:
+    jig.stackable.tech/assertion: match
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-nifi-node-throwaway-headless
+  labels:
+    jig.stackable.tech/assertion: match
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-nifi-node-throwaway-metrics
+  labels:
+    jig.stackable.tech/assertion: match

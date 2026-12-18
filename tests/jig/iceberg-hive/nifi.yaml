@@ -1,0 +1,128 @@
+apiVersion: authentication.stackable.tech/v1alpha1
+kind: AuthenticationClass
+metadata:
+  # Suffixed, because AuthenticationClass is cluster-scoped.
+  name: simple-nifi-users-{{ namespace }}
+spec:
+  provider:
+    static:
+      userCredentialsSecret:
+        name: simple-nifi-admin-credentials
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: simple-nifi-admin-credentials
+stringData:
+  admin: supersecretpassword
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nifi-sensitive-property-key
+stringData:
+  nifiSensitivePropsKey: mYsUp3rS3cr3tk3y
+{%- if dimensions.iceberg_use_kerberos %}
+---
+# What the flow's Hive catalog service reads beside the HDFS discovery ConfigMap to talk SASL to the
+# metastore.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nifi-hive-config
+data:
+  hive-site.xml: |
+    <configuration>
+        <property>
+            <name>hive.metastore.sasl.enabled</name>
+            <value>true</value>
+        </property>
+        <property>
+            <name>hive.metastore.kerberos.principal</name>
+            <value>hive/hive.{{ namespace }}.svc.cluster.local@{{ consts.kerberos_realm }}</value>
+        </property>
+    </configuration>
+{%- endif %}
+---
+apiVersion: nifi.stackable.tech/v1alpha1
+kind: NifiCluster
+metadata:
+  name: test-nifi
+spec:
+  image:
+    productVersion: "{{ consts.nifi_iceberg_version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    authentication:
+      - authenticationClass: simple-nifi-users-{{ namespace }}
+    sensitiveProperties:
+      keySecret: nifi-sensitive-property-key
+    # Mounted under /stackable/userdata/<name>, where the flow's catalog service reads them.
+    extraVolumes:
+      - name: hdfs-config
+        configMap:
+          name: hdfs
+{%- if dimensions.iceberg_use_kerberos %}
+      - name: hive-config
+        configMap:
+          name: nifi-hive-config
+      - name: kerberos
+        ephemeral:
+          volumeClaimTemplate:
+            metadata:
+              annotations:
+                secrets.stackable.tech/class: kerberos-{{ namespace }}
+                secrets.stackable.tech/kerberos.service.names: nifi
+                secrets.stackable.tech/scope: service=nifi
+            spec:
+              accessModes:
+                - ReadWriteOnce
+              resources:
+                requests:
+                  storage: "1"
+              storageClassName: secrets.stackable.tech
+{%- endif %}
+  nodes:
+    config:
+      gracefulShutdownTimeout: 1m
+      logging:
+        enableVectorAgent: false
+{%- if dimensions.iceberg_use_kerberos %}
+    configOverrides:
+      nifi.properties:
+        nifi.kerberos.krb5.file: /stackable/userdata/kerberos/krb5.conf
+{%- endif %}
+    jvmArgumentOverrides:
+      add:
+        # NiFi's own truststore holds the `tls` SecretClass's CA, which issued Garage's
+        # certificate. The flow's services have no truststore setting.
+        - -Djavax.net.ssl.trustStore=/stackable/keystore/truststore.p12
+        - -Djavax.net.ssl.trustStorePassword=secret
+        - -Djavax.net.ssl.trustStoreType=PKCS12
+{%- if dimensions.iceberg_use_kerberos %}
+    podOverrides:
+      spec:
+        containers:
+          - name: nifi
+            env:
+              - name: KERBEROS_REALM
+                value: {{ consts.kerberos_realm }}
+            volumeMounts:
+              # The JVM's default location, for the Hadoop and Hive clients inside NiFi.
+              - name: kerberos
+                mountPath: /etc/krb5.conf
+                subPath: krb5.conf
+{%- endif %}
+    roleGroups:
+      default:
+        replicas: 1
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-nifi-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1
