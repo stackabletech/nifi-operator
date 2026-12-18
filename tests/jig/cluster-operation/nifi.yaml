@@ -1,0 +1,85 @@
+---
+apiVersion: authentication.stackable.tech/v1alpha1
+kind: AuthenticationClass
+metadata:
+  # Suffixed, because AuthenticationClass is cluster-scoped.
+  name: simple-nifi-users-{{ namespace }}
+spec:
+  provider:
+    static:
+      userCredentialsSecret:
+        name: simple-nifi-admin-credentials
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: simple-nifi-admin-credentials
+stringData:
+  admin: supersecretpassword
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nifi-sensitive-property-key
+stringData:
+  nifiSensitivePropsKey: mYsUp3rS3cr3tk3y
+---
+apiVersion: nifi.stackable.tech/v1alpha1
+kind: NifiCluster
+metadata:
+  name: test-nifi
+spec:
+  image:
+    productVersion: "{{ dimensions.nifi_version.version }}"
+{%- if dimensions.nifi_version.custom_image %}
+    custom: "{{ dimensions.nifi_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    authentication:
+      - authenticationClass: simple-nifi-users-{{ namespace }}
+    sensitiveProperties:
+      keySecret: nifi-sensitive-property-key
+  nodes:
+    config:
+      gracefulShutdownTimeout: 1m
+      logging:
+        enableVectorAgent: false
+    roleGroups:
+      default:
+        replicas: 2
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-nifi-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  template:
+    spec:
+      containers:
+        # The readiness probe is what makes `readyReplicas` mean "joined the cluster" rather than
+        # "process is up", so every later readiness assertion in this case leans on it.
+        - name: nifi
+          startupProbe:
+            failureThreshold: 120
+            exec:
+              command:
+                - /bin/bash
+                - -euo
+                - pipefail
+                - -c
+                - curl --fail --silent --show-error --output /dev/null http://127.0.0.1:52020/health
+          readinessProbe:
+            failureThreshold: 30
+            exec:
+              command:
+                - /bin/bash
+                - -euo
+                - pipefail
+                - -c
+                - "curl --fail --silent --show-error http://127.0.0.1:52020/health/cluster | grep -q 'Cluster Status: CONNECTED'"
+status:
+  readyReplicas: 2
+  replicas: 2

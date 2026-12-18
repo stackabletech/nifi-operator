@@ -1,0 +1,73 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nifi-sensitive-property-key
+stringData:
+  nifiSensitivePropsKey: mYsUp3rS3cr3tk3y
+---
+apiVersion: nifi.stackable.tech/v1alpha1
+kind: NifiCluster
+metadata:
+  name: test-nifi
+spec:
+  image:
+    productVersion: "{{ dimensions.nifi_version.version }}"
+{%- if dimensions.nifi_version.custom_image %}
+    custom: "{{ dimensions.nifi_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    authentication:
+      - authenticationClass: nifi-ldap-{{ namespace }}
+    authorization:
+      standard:
+        accessPolicyProvider:
+          fileBased:
+            # NiFi identifies an LDAP user by DN, so this is what makes the login in check_cluster.py
+            # an admin allowed to read the cluster.
+            initialAdminUser: "cn=integrationtest,ou=my users,dc=example,dc=org"
+    sensitiveProperties:
+      keySecret: nifi-sensitive-property-key
+    zookeeperConfigMapName: test-nifi-znode
+  nodes:
+    config:
+      gracefulShutdownTimeout: 1m
+      logging:
+        enableVectorAgent: false
+    roleConfig:
+      listenerClass: external-unstable
+    roleGroups:
+      default:
+        replicas: 2
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-nifi-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 2
+  replicas: 2
+---
+# The login succeeds over either port, so this is where `ldap_use_tls` shows: which protocol NiFi
+# was told to speak.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-nifi-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  login-identity-providers.xml:
+    $jig/xml:
+      loginIdentityProviders:
+        provider:
+          class: org.apache.nifi.ldap.LdapProvider
+{%- if dimensions.ldap_use_tls %}
+          property[@name=Authentication Strategy]: LDAPS
+          property[@name=Url]: ldaps://openldap.{{ namespace }}.svc.cluster.local:1636
+{%- else %}
+          property[@name=Authentication Strategy]: SIMPLE
+          property[@name=Url]: ldap://openldap.{{ namespace }}.svc.cluster.local:1389
+{%- endif %}

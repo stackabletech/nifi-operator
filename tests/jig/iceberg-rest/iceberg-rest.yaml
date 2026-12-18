@@ -1,0 +1,89 @@
+# NiFi's PutIcebergRecord writes rows into an Iceberg table through the Hive metastore's REST
+# catalog, authenticating with OAuth2 client credentials from Keycloak, and Trino reads them back.
+consts:
+  # The region flow.json signs its S3 requests with.
+  s3_region: region-1
+  # The SDP release whose Hive image hive.yaml runs instead of the dev build. The dev build's REST
+  # catalog fails CREATE TABLE because its s3a buffer dir ${env.LOCAL_DIRS:-...} is never expanded,
+  # and this case is about NiFi, not Hive. Drop this and the `custom:` in hive.yaml once the dev build
+  # is fixed.
+  hive_image_release: "26.11.0"
+
+dimensions:
+  # The flow's Iceberg services are not in 2.6.0. A case can narrow a dimension only to `last`, so
+  # the case runs the newest alone.
+  - nifi_version: last
+
+tasks:
+
+  - id: install-garage
+    timeout: 10m
+    steps:
+      - manifests: ../garage.yaml
+
+  - id: install-keycloak
+    timeout: 10m
+    steps:
+      - manifests: keycloak.yaml
+
+  - id: install-postgres
+    timeout: 10m
+    steps:
+      - helm:
+          release: postgresql
+          chart: postgresql
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-hive
+    needs: [install-garage, install-keycloak, install-postgres]
+    timeout: 15m
+    steps:
+      - manifests: hive.yaml
+
+  - id: install-trino
+    needs: [install-hive]
+    timeout: 12m
+    steps:
+      - manifests: trino.yaml
+
+  - id: install-nifi
+    needs: [install-garage, install-keycloak, install-hive]
+    timeout: 20m
+    steps:
+      - manifests: nifi.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: test-helper.yaml
+
+  - id: create-table
+    needs: [install-trino, test-helper]
+    timeout: 5m
+    steps:
+      - check:
+          program: "{{ test_dir }}/query.py"
+          pod: test-nifi-0
+          args:
+            - https://trino-coordinator.{{ namespace }}.svc.cluster.local:8443
+            - CREATE SCHEMA IF NOT EXISTS lakehouse.test
+            - CREATE TABLE IF NOT EXISTS lakehouse.test.greetings (hello varchar)
+
+  - id: write-from-nifi
+    needs: [create-table, install-nifi]
+    timeout: 10m
+    steps:
+      - check:
+          program: "{{ test_dir }}/provision_flow.py"
+          pod: test-nifi-0
+          args: ["{{ namespace }}"]
+      - check:
+          program: "{{ test_dir }}/query.py"
+          pod: test-nifi-0
+          args:
+            - https://trino-coordinator.{{ namespace }}.svc.cluster.local:8443
+            - SELECT COUNT(*) FROM lakehouse.test.greetings WHERE hello = 'world from NiFi :)'
+            - --expect-positive

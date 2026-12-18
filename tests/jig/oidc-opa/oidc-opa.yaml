@@ -1,0 +1,43 @@
+# NiFi logs users in through Keycloak over OIDC, and OPA decides what each may do from the groups its
+# user-info-fetcher reads from Keycloak, so four users see different permissions on the same flow.
+#
+# NiFi uses the Kubernetes state manager: one node needs no ZooKeeper, and nothing here reads
+# cluster state.
+dimensions:
+  - nifi_version
+  - oidc_use_tls
+
+tasks:
+
+  - id: install-keycloak
+    timeout: 10m
+    steps:
+      - manifests: keycloak.yaml
+
+  - id: install-opa
+    needs: [install-keycloak]
+    timeout: 5m
+    steps:
+      - manifests: opa.yaml
+
+  - id: install-nifi
+    needs: [install-keycloak, install-opa]
+    timeout: 20m
+    steps:
+      - manifests: nifi.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: ../test-helper.yaml
+
+  - id: check-access
+    needs: [install-nifi, test-helper]
+    timeout: 5m
+    steps:
+      - check:
+          program: check_access.py
+          pod: test-nifi-0
+          args:
+            - https://test-nifi-node-default-0.test-nifi-node-default-headless.{{ namespace }}.svc.cluster.local:8443
+            - "{% if dimensions.oidc_use_tls %}https://keycloak.{{ namespace }}.svc.cluster.local:8443{% else %}http://keycloak.{{ namespace }}.svc.cluster.local:8080{% endif %}"

@@ -1,0 +1,12 @@
+# Every StatefulSet of the NiFi cluster has seen its latest spec, has all replicas ready and has no
+# pod left on an older template: what `kubectl rollout status` waits for.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  labels:
+    jig.stackable.tech/assertion: all
+    app.kubernetes.io/instance: test-nifi
+status:
+  observedGeneration: {$jig/sameAs: metadata.generation}
+  readyReplicas: {$jig/sameAs: spec.replicas}
+  currentRevision: {$jig/sameAs: status.updateRevision}

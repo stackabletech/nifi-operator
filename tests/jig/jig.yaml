@@ -1,0 +1,68 @@
+# Convention: snake_case for all keys, so Tera dot notation works (`dimensions.nifi_version`).
+
+consts:
+  testing_tools_image: oci.stackable.tech/sdp/testing-tools/nifi:0.3.0-stackable0.0.0-dev
+  # A const, not a dimension: the suite tests the newest ZooKeeper only (#998).
+  zookeeper_version: "3.9.6"
+  opa_version: "1.20.2"
+  keycloak_version: "26.8.1"
+  postgres_chart_version: "12.5.6"
+  hive_version: "4.2.1"
+  trino_version: "483"
+
+dimensions:
+  # Keep in version order: `last` is positional, not semver.
+  nifi_version:
+    type: image
+    values: ["2.6.0", "2.9.0", "2.12.0"]
+    default: "2.6.0"
+
+  # `false` is the Kubernetes state manager, and then no ZooKeeper is installed at all.
+  use_zookeeper_manager:
+    type: bool
+
+  listener_class:
+    values: ["cluster-internal", "external-unstable"]
+    default: "cluster-internal"
+
+  ldap_use_tls:
+    type: bool
+
+  # NiFi and OPA both reach Keycloak this way.
+  oidc_use_tls:
+    type: bool
+
+  # HDFS, the Hive metastore, Trino and NiFi all switch together.
+  iceberg_use_kerberos:
+    type: bool
+
+presets:
+  # No `openshift` preset: OpenShift is detected, so on an OpenShift cluster `nightly` is that run.
+  nightly:
+    set:
+      nifi_version: last
+      ldap_use_tls: "true"
+      oidc_use_tls: "true"
+
+  smoke_latest:
+    cases:
+      - smoke
+    others: last
+
+namespace:
+  labels:
+    - name: pod-security.kubernetes.io/enforce
+      value: privileged
+      if: facts.cluster.openshift
+
+# As tests/release.yaml. `jig run` installs those the cluster lacks.
+operators:
+  commons: 0.0.0-dev
+  secret: 0.0.0-dev
+  listener: 0.0.0-dev
+  opa: 0.0.0-dev
+  zookeeper: 0.0.0-dev
+  hdfs: 0.0.0-dev
+  hive: 0.0.0-dev
+  trino: 0.0.0-dev
+  nifi: 0.0.0-dev

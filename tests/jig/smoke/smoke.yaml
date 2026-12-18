@@ -1,0 +1,104 @@
+dimensions:
+  - nifi_version
+  - use_zookeeper_manager
+  - listener_class
+
+consts:
+  admin_password: 'passwordWithSpecialCharacter\@<&>"'''
+
+tasks:
+  - id: setup
+    steps:
+      - manifests: ../limit-range.yaml
+
+  - id: install-zookeeper
+    needs: [setup]
+    if: dimensions.use_zookeeper_manager
+    timeout: 10m
+    steps:
+      - manifests: zookeeper.yaml
+
+  - id: install-nifi
+    needs: [setup, install-zookeeper]
+    timeout: 20m
+    steps:
+      - manifests: nifi.yaml
+
+  - id: check-containerdebug
+    needs: [install-nifi]
+    timeout: 2m
+    steps:
+      - check: |
+          kubectl exec -n {{ namespace }} --container nifi nifi-node-default-0 -- cat /stackable/log/containerdebug-state.json | jq --exit-status '"valid JSON"'
+
+  # After the checks on node-0: the new replica count changes nifi.properties, so the restarter
+  # rolls every pod, node-0 included.
+  - id: scale-up
+    needs: [check-containerdebug, check-authentication]
+    timeout: 20m
+    steps:
+      - patch:
+          apiVersion: nifi.stackable.tech/v1alpha1
+          kind: NifiCluster
+          metadata:
+            name: nifi
+          spec:
+            nodes:
+              roleGroups:
+                default:
+                  replicas: 3
+      - manifests: scaled-up.yaml
+
+  - id: test-helper
+    needs: [install-nifi]
+    timeout: 10m
+    steps:
+      - manifests: test-helper.yaml
+
+  # Each control shows the same request gets through with credentials, so the refusal is NiFi's
+  # authentication.
+  - id: check-authentication
+    needs: [test-helper]
+    timeout: 5m
+    steps:
+      - check:
+          http: https://nifi-node-default-0.nifi-node-default-headless.{{ namespace }}.svc.cluster.local:8443/nifi-api/flow/current-user
+          pod: test-nifi-0
+          ca: /stackable/tls/ca.crt
+          response: {status: 401}
+        control:
+          cert: /stackable/tls/tls.crt
+          key: /stackable/tls/tls.key
+          response: {status: 200}
+      - check:
+          http: https://nifi-node-default-0.nifi-node-default-headless.{{ namespace }}.svc.cluster.local:8443/nifi-api/access/token
+          pod: test-nifi-0
+          ca: /stackable/tls/ca.crt
+          method: POST
+          form: {username: admin, password: wrong-password}
+          response: {status: 400, body: {$jig/contains: "username and password are not valid"}}
+        control:
+          form: {username: admin, password: "{{ consts.admin_password }}"}
+          response: {status: 201}
+
+  - id: run-tests
+    # After scale-up, because check_cluster.py is told how many nodes to expect.
+    needs: [test-helper, scale-up]
+    timeout: 10m
+    steps:
+      - check:
+          program: "{{ test_dir }}/check_cluster.py"
+          pod: test-nifi-0
+          args:
+            - https://nifi-node-default-1.nifi-node-default-headless.{{ namespace }}.svc.cluster.local:8443
+            - admin
+            - "{{ consts.admin_password }}"
+            - "3"
+
+      - check:
+          http: https://nifi-node-default-metrics.{{ namespace }}.svc.cluster.local:8443/nifi-api/flow/metrics/prometheus
+          pod: test-nifi-0
+          ca: /stackable/tls/ca.crt
+          cert: /stackable/tls/tls.crt
+          key: /stackable/tls/tls.key
+          response: {status: 200, body: {$jig/contains: nifi_amount_bytes_read}}

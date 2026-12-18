@@ -1,0 +1,16 @@
+# The heap the operator derived from each rolegroup's memory limit, as both -Xmx and -Xms. One
+# document per flag, because a key takes one matcher and the `java.arg.N` index is not the claim.
+{% for row in consts.rolegroups %}
+{%- for flag in ["Xmx", "Xms"] %}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: test-nifi-node-{{ row.name }}
+  labels:
+    jig.stackable.tech/assertion: match
+data:
+  bootstrap.conf:
+    $jig/regex: '(?ms).*^java\.arg\.[0-9]+=-{{ flag }}{{ row.heap }}m$.*'
+{%- endfor %}
+{% endfor %}
