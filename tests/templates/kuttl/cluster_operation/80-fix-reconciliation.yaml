@@ -1,0 +1,12 @@
+---
+apiVersion: nifi.stackable.tech/v1alpha1
+kind: NifiCluster
+metadata:
+  name: test-nifi
+spec:
+  clusterConfig:
+    authentication:
+      - authenticationClass: simple-nifi-users
+  clusterOperation:
+    stopped: false
+    reconciliationPaused: false
