@@ -1,0 +1,50 @@
+# The flow provision_flow.py uploads. `program:` copies only the script into the pod.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: iceberg-flow
+data:
+  flow.json:
+{%- if dimensions.iceberg_use_kerberos %}
+    $jig/fromFile: flow-with-kerberos.json
+{%- else %}
+    $jig/fromFile: flow-without-kerberos.json
+{%- endif %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-nifi
+  labels:
+    app: test-nifi
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: test-nifi
+  template:
+    metadata:
+      labels:
+        app: test-nifi
+    spec:
+      containers:
+        - name: test-nifi
+          image: {{ consts.testing_tools_image }}
+          command: ["sleep", "infinity"]
+          volumeMounts:
+            - name: flow
+              mountPath: /flow
+      volumes:
+        - name: flow
+          configMap:
+            name: iceberg-flow
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-nifi
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1

@@ -16,7 +16,9 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
-- Bump `stackable-operator` to 0.123.0 ([#1034]).
+- Bump `stackable-operator` to 0.124.0 ([#1034]).
+- All containers the operator creates now set `allowPrivilegeEscalation: false` and drop all
+  capabilities, so product Pods meet the `restricted` Pod Security Standard ([#1034]).
 
 ### Fixed
 
@@ -39,6 +41,10 @@ All notable changes to this project will be documented in this file.
 [#1023]: https://github.com/stackabletech/nifi-operator/pull/1023
 [#1034]: https://github.com/stackabletech/nifi-operator/pull/1034
 [#824]: https://github.com/stackabletech/nifi-operator/pull/824
+
+## [26.7.1] - 2026-12-16
+
+This release only contains dependency updates.
 
 ## [26.11.0] - 2026-11-20
 

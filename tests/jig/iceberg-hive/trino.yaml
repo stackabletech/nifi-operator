@@ -1,0 +1,101 @@
+apiVersion: trino.stackable.tech/v1alpha2
+kind: TrinoCatalog
+metadata:
+  name: iceberg
+  labels:
+    trino: trino
+spec:
+  connector:
+    iceberg:
+      catalog:
+        hiveMetastore:
+          configMap: hive
+      s3:
+        reference: garage
+      hdfs:
+        configMap: hdfs
+{%- if dimensions.iceberg_use_kerberos %}
+  configOverrides:
+    hive.hdfs.authentication.type: KERBEROS
+    hive.hdfs.trino.principal: trino/trino.{{ namespace }}.svc.cluster.local@{{ consts.kerberos_realm }}
+    hive.hdfs.trino.keytab: /stackable/kerberos/keytab
+    hive.hdfs.impersonation.enabled: "false"
+    hive.hdfs.wire-encryption.enabled: "true"
+    hive.metastore.authentication.type: KERBEROS
+    hive.metastore.client.principal: trino/trino.{{ namespace }}.svc.cluster.local@{{ consts.kerberos_realm }}
+    hive.metastore.client.keytab: /stackable/kerberos/keytab
+    hive.metastore.service.principal: hive/hive.{{ namespace }}.svc.cluster.local@{{ consts.kerberos_realm }}
+    hive.metastore.thrift.impersonation.enabled: "false"
+{%- endif %}
+---
+apiVersion: trino.stackable.tech/v1alpha1
+kind: TrinoCluster
+metadata:
+  name: trino
+spec:
+  image:
+    productVersion: "{{ consts.trino_version }}"
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    catalogLabelSelector:
+      matchLabels:
+        trino: trino
+  coordinators:
+    config:
+      logging:
+        enableVectorAgent: false
+{%- if dimensions.iceberg_use_kerberos %}
+    podOverrides: &podOverrides
+      spec:
+        containers:
+          - name: trino
+            env:
+              - name: KERBEROS_REALM
+                value: {{ consts.kerberos_realm }}
+            volumeMounts:
+              - name: kerberos
+                mountPath: /stackable/kerberos
+              - name: kerberos
+                mountPath: /etc/krb5.conf
+                subPath: krb5.conf
+        volumes:
+          - name: kerberos
+            ephemeral:
+              volumeClaimTemplate:
+                metadata:
+                  annotations:
+                    secrets.stackable.tech/class: kerberos-{{ namespace }}
+                    secrets.stackable.tech/kerberos.service.names: trino
+                    secrets.stackable.tech/scope: service=trino
+                spec:
+                  accessModes:
+                    - ReadWriteOnce
+                  resources:
+                    requests:
+                      storage: "1"
+                  storageClassName: secrets.stackable.tech
+{%- endif %}
+    roleGroups:
+      default:
+        replicas: 1
+  workers:
+    config:
+      gracefulShutdownTimeout: 120s
+      logging:
+        enableVectorAgent: false
+{%- if dimensions.iceberg_use_kerberos %}
+    podOverrides: *podOverrides
+{%- endif %}
+    roleGroups:
+      default:
+        replicas: 1
+---
+apiVersion: trino.stackable.tech/v1alpha1
+kind: TrinoCluster
+metadata:
+  name: trino
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"

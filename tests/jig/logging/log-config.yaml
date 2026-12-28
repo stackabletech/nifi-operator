@@ -1,0 +1,72 @@
+# Custom log configuration for the custom-log-config rolegroup. Writes log4j XML to a file that the
+# Vector agent tails.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nifi-log-config
+data:
+  logback.xml: |
+    <configuration>
+      <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+          <pattern>%date %level [%thread] %logger{40} %msg%n</pattern>
+        </encoder>
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+          <level>INFO</level>
+        </filter>
+      </appender>
+
+      <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <File>/stackable/log/nifi/nifi.log4j.xml</File>
+        <encoder class="ch.qos.logback.core.encoder.LayoutWrappingEncoder">
+          <layout class="ch.qos.logback.classic.log4j.XMLLayout" />
+        </encoder>
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+          <level>INFO</level>
+        </filter>
+        <rollingPolicy class="ch.qos.logback.core.rolling.FixedWindowRollingPolicy">
+          <minIndex>1</minIndex>
+          <maxIndex>1</maxIndex>
+          <FileNamePattern>/stackable/log/nifi/nifi.log4j.xml.%i</FileNamePattern>
+        </rollingPolicy>
+        <triggeringPolicy class="ch.qos.logback.core.rolling.SizeBasedTriggeringPolicy">
+          <MaxFileSize>5MB</MaxFileSize>
+        </triggeringPolicy>
+      </appender>
+
+      <appender name="PASSTHROUGH" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+          <pattern>%msg%n</pattern>
+        </encoder>
+      </appender>
+
+      <logger name="org.apache.nifi.StdOut" level="INFO" additivity="false">
+        <appender-ref ref="PASSTHROUGH" />
+      </logger>
+
+      <logger name="org.apache.nifi.StdErr" level="INFO" additivity="false">
+        <appender-ref ref="PASSTHROUGH" />
+      </logger>
+
+      <root level="INFO">
+        <appender-ref ref="FILE" />
+        <appender-ref ref="CONSOLE" />
+      </root>
+    </configuration>
+---
+# The operator reads the aggregator address from here.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nifi-vector-aggregator-discovery
+data:
+  ADDRESS: http://nifi-vector-aggregator:6123
+---
+# Deliberately malformed events, mounted into one pod's vector container so the agent tails them.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prepared-logs
+data:
+  prepared-logs.log4j.xml:
+    $jig/fromFile: prepared-logs.log4j.xml

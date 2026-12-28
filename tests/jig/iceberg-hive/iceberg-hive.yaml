@@ -1,0 +1,116 @@
+# NiFi's PutIceberg writes rows into two Iceberg tables through the Hive metastore, one on S3 and one
+# on HDFS, with and without Kerberos, and Trino reads them back through the same metastore.
+consts:
+  # A const, because only 2.6.0 carries Stackable's own Iceberg processors the flow uses, and a case
+  # can narrow a dimension only to `last`.
+  nifi_iceberg_version: "2.6.0"
+  hdfs_version: "3.5.0"
+  krb5_image_tag: 1.21.1-stackable26.7.0
+  # Written into the flow with Kerberos and into the KDC admin keytab, so it cannot vary.
+  kerberos_realm: PROD.MYCORP
+  # The flows set no region, and Hadoop's S3 client falls back to us-east-2 for a non-AWS endpoint.
+  s3_region: us-east-2
+
+dimensions:
+  - iceberg_use_kerberos
+
+tasks:
+
+  - id: install-kdc
+    if: dimensions.iceberg_use_kerberos
+    timeout: 5m
+    steps:
+      - manifests: krb5-kdc.yaml
+
+  - id: install-garage
+    timeout: 10m
+    steps:
+      - manifests: ../garage.yaml
+
+  - id: install-postgres
+    timeout: 10m
+    steps:
+      - helm:
+          release: postgresql
+          chart: postgresql
+          repo: https://charts.bitnami.com/bitnami
+          version: "{{ consts.postgres_chart_version }}"
+          values: ../postgres-values.yaml
+      - manifests: ../postgres-assert.yaml
+
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: zookeeper.yaml
+
+  - id: install-opa
+    if: dimensions.iceberg_use_kerberos
+    timeout: 5m
+    steps:
+      - manifests: opa.yaml
+
+  - id: install-hdfs
+    needs: [install-kdc, install-zookeeper, install-opa]
+    timeout: 15m
+    steps:
+      - manifests: hdfs.yaml
+
+  - id: install-hive
+    needs: [install-garage, install-postgres, install-hdfs]
+    timeout: 15m
+    steps:
+      - manifests: hive.yaml
+
+  - id: install-trino
+    needs: [install-hive]
+    timeout: 12m
+    steps:
+      - manifests: trino.yaml
+
+  - id: install-nifi
+    needs: [install-hive]
+    timeout: 20m
+    steps:
+      - manifests: nifi.yaml
+
+  - id: test-helper
+    timeout: 5m
+    steps:
+      - manifests: test-helper.yaml
+
+  - id: create-tables
+    needs: [install-trino, test-helper]
+    timeout: 5m
+    steps:
+      - check:
+          program: "{{ test_dir }}/query.py"
+          pod: test-nifi-0
+          args:
+            - https://trino-coordinator.{{ namespace }}.svc.cluster.local:8443
+            - CREATE SCHEMA IF NOT EXISTS iceberg.s3 WITH (location = 's3a://demo/lakehouse/s3')
+            - CREATE TABLE IF NOT EXISTS iceberg.s3.greetings (hello varchar)
+            - CREATE SCHEMA IF NOT EXISTS iceberg.hdfs WITH (location = 'hdfs:/lakehouse/hdfs')
+            - CREATE TABLE IF NOT EXISTS iceberg.hdfs.greetings (hello varchar)
+
+  - id: write-from-nifi
+    needs: [create-tables, install-nifi]
+    timeout: 10m
+    steps:
+      - check:
+          program: "{{ test_dir }}/provision_flow.py"
+          pod: test-nifi-0
+          args: ["{{ namespace }}"]
+      - check:
+          program: "{{ test_dir }}/query.py"
+          pod: test-nifi-0
+          args:
+            - https://trino-coordinator.{{ namespace }}.svc.cluster.local:8443
+            - SELECT COUNT(*) FROM iceberg.s3.greetings WHERE hello = 'world from NiFi :)'
+            - --expect-positive
+      - check:
+          program: "{{ test_dir }}/query.py"
+          pod: test-nifi-0
+          args:
+            - https://trino-coordinator.{{ namespace }}.svc.cluster.local:8443
+            - SELECT COUNT(*) FROM iceberg.hdfs.greetings WHERE hello = 'world from NiFi :)'
+            - --expect-positive

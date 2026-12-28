@@ -1,0 +1,120 @@
+# Walks the cluster through running -> stopped -> paused -> running, checking the CR's conditions
+# and the StatefulSet, then deletes every object the operator applied and requires each back. No
+# product check after a restart: the readiness probe asserted in nifi.yaml passes only once the node
+# reports `Cluster Status: CONNECTED`, so `readyReplicas: 2` already means both nodes joined.
+dimensions:
+  # Newest only: it tests operator behaviour, which does not vary by NiFi version.
+  - nifi_version: last
+
+tasks:
+
+  - id: install-nifi
+    timeout: 20m
+    steps:
+      - manifests: nifi.yaml
+      - manifests: running-assert.yaml
+
+  - id: stop-nifi
+    needs: [install-nifi]
+    timeout: 10m
+    steps:
+      - patch:
+          apiVersion: nifi.stackable.tech/v1alpha1
+          kind: NifiCluster
+          metadata:
+            name: test-nifi
+          spec:
+            clusterOperation:
+              stopped: true
+              reconciliationPaused: false
+      - manifests: stopped-assert.yaml
+
+  - id: pause-nifi
+    needs: [stop-nifi]
+    timeout: 10m
+    steps:
+      # `stopped: false`, so only the pause keeps the cluster down.
+      - patch:
+          apiVersion: nifi.stackable.tech/v1alpha1
+          kind: NifiCluster
+          metadata:
+            name: test-nifi
+          spec:
+            clusterOperation:
+              stopped: false
+              reconciliationPaused: true
+      # Zero replicas already holds from the stop, so only `remains:` catches an operator that
+      # ignored the pause. 30s is longer than a reconcile.
+      - manifests: paused-assert.yaml
+        remains: 30s
+
+  - id: restart-nifi
+    needs: [pause-nifi]
+    timeout: 20m
+    steps:
+      - patch:
+          apiVersion: nifi.stackable.tech/v1alpha1
+          kind: NifiCluster
+          metadata:
+            name: test-nifi
+          spec:
+            clusterOperation:
+              stopped: false
+              reconciliationPaused: false
+      - manifests: running-assert.yaml
+
+  # Deletes every object of each kind that carries the operator's labels and the NifiCluster as
+  # controller owner; each has to come back within 30s, so a kind the operator applies but does not
+  # watch fails. The owner reference excludes the Service listener-operator creates, which carries
+  # the same labels. Each deletion starts from a quiet operator (rolled out, held longer than a
+  # reconcile): an in-flight reconcile recreates an object whether or not its kind is watched.
+  #
+  # The kinds whose recreation sets off further reconciles go last. ServiceAccounts lead them, right
+  # before StatefulSets: NiFi's pods call the API server with a token bound to their ServiceAccount,
+  # so without it they cannot vote while staying ready, and a restarter roll on them deadlocks.
+  # Deleting the StatefulSet next replaces them before the ConfigMap's roll. Listeners come last,
+  # because the operator reconciles on the status listener-operator writes to a recreated one.
+  #
+  # A kind the operator starts applying belongs here and in owned-assert.yaml.
+  - id: delete-owned-resources
+    needs: [restart-nifi]
+    # Every deletion waits for a rollout, and a recreated StatefulSet can start one node alone, whose
+    # flow election then waits out its five-minute maximum for the other.
+    timeout: 30m
+    steps:
+      - manifests: owned-assert.yaml
+      - &settle
+        manifests: rolled-out-assert.yaml
+        remains: 5s
+      - delete:
+          apiVersion: policy/v1
+          kind: PodDisruptionBudget
+          metadata: &owned
+            labels:
+              app.kubernetes.io/instance: test-nifi
+              app.kubernetes.io/managed-by: nifi.stackable.tech_nificluster
+            ownerReferences:
+              - apiVersion: nifi.stackable.tech/v1alpha1
+                kind: NifiCluster
+                name: test-nifi
+                controller: true
+        recreated: 30s
+      - *settle
+      - delete: {apiVersion: rbac.authorization.k8s.io/v1, kind: RoleBinding, metadata: *owned}
+        recreated: 30s
+      - *settle
+      - delete: {apiVersion: v1, kind: Service, metadata: *owned}
+        recreated: 30s
+      - *settle
+      - delete: {apiVersion: v1, kind: ServiceAccount, metadata: *owned}
+        recreated: 30s
+      - *settle
+      - delete: {apiVersion: apps/v1, kind: StatefulSet, metadata: *owned}
+        recreated: 30s
+      - *settle
+      - delete: {apiVersion: v1, kind: ConfigMap, metadata: *owned}
+        recreated: 30s
+      - *settle
+      - delete: {apiVersion: listeners.stackable.tech/v1alpha1, kind: Listener, metadata: *owned}
+        recreated: 30s
+      - manifests: running-assert.yaml

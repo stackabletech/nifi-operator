@@ -1,0 +1,39 @@
+# Replica counts are 3 before the rotation too, and `deployed_version` follows the spec at once, so
+# only each pod's image shows the upgrade. Readiness after that can only be the new pods'.
+{% for ordinal in [0, 1, 2] %}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: test-nifi-node-default-{{ ordinal }}
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  containers:
+    - name: nifi
+{%- if dimensions.nifi_version.custom_image %}
+      image: "{{ dimensions.nifi_version.custom_image }}"
+{%- else %}
+      image:
+        $jig/contains: '/nifi:{{ dimensions.nifi_version.version }}-stackable'
+{%- endif %}
+{% endfor %}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-nifi-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 3
+  replicas: 3
+---
+apiVersion: nifi.stackable.tech/v1alpha1
+kind: NifiCluster
+metadata:
+  name: test-nifi
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  deployed_version: "{{ dimensions.nifi_version.version }}"

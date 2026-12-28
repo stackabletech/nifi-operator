@@ -1,0 +1,39 @@
+# Resources from the role, a rolegroup override and a podOverride each land where they should
+# without leaking into the others, and the JVM heap follows the resulting memory limit.
+#
+# `heap` is 80% of the memory limit, written out: a table that derives it the way the operator does
+# asserts nothing.
+consts:
+  rolegroups:
+    - {name: resources-from-role,          cpu_min: 500m, cpu_max: "1",   memory: 2Gi, heap: 1638}
+    - {name: resources-from-role-group,    cpu_min: 600m, cpu_max: 1100m, memory: 3Gi, heap: 2457}
+    - {name: resources-from-pod-overrides, cpu_min: 700m, cpu_max: 1200m, memory: 2Gi, heap: 1638}
+  repositories: [flowfile-repository, provenance-repository, database-repository, content-repository, state-repository]
+
+dimensions:
+  # Newest only: this tests how the operator computes resources, and no assertion here could tell
+  # one NiFi version from another.
+  - nifi_version: last
+
+tasks:
+
+  - id: install-zookeeper
+    timeout: 10m
+    steps:
+      - manifests: ../zookeeper.yaml
+
+  - id: install-nifi
+    needs: [install-zookeeper]
+    # Provisioning 15 PersistentVolumes sometimes takes a long time.
+    timeout: 30m
+    steps:
+      - manifests: nifi.yaml
+
+  - id: check-heap
+    needs: [install-nifi]
+    timeout: 2m
+    steps:
+      - manifests: heap-assert.yaml
+      - run: >
+          ./check_heap.sh {{ namespace }}
+          {% for row in consts.rolegroups %}test-nifi-node-{{ row.name }}-0:{{ row.heap }} {% endfor %}

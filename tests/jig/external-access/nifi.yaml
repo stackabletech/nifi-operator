@@ -1,0 +1,124 @@
+apiVersion: authentication.stackable.tech/v1alpha1
+kind: AuthenticationClass
+metadata:
+  name: simple-nifi-users-{{ namespace }}
+spec:
+  provider:
+    static:
+      userCredentialsSecret:
+        name: simple-nifi-admin-credentials
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: simple-nifi-admin-credentials
+stringData:
+  # `consts.admin_password`, plus the trailing newline a Secret created from a file usually has.
+  admin: >
+    passwordWithSpecialCharacter\@<&>"'
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nifi-sensitive-property-key
+stringData:
+  nifiSensitivePropsKey: mYsUp3rS3cr3tk3y
+---
+apiVersion: nifi.stackable.tech/v1alpha1
+kind: NifiCluster
+metadata:
+  name: test-nifi
+spec:
+  image:
+    productVersion: "{{ dimensions.nifi_version.version }}"
+{%- if dimensions.nifi_version.custom_image %}
+    custom: "{{ dimensions.nifi_version.custom_image }}"
+{%- endif %}
+    pullPolicy: IfNotPresent
+  clusterConfig:
+    zookeeperConfigMapName: test-nifi-znode
+    authentication:
+      - authenticationClass: simple-nifi-users-{{ namespace }}
+    hostHeaderCheck:
+      allowAll: false
+    sensitiveProperties:
+      keySecret: nifi-sensitive-property-key
+  nodes:
+    config:
+      logging:
+        enableVectorAgent: false
+    roleConfig:
+      listenerClass: test-external-unstable-{{ namespace }}
+    roleGroups:
+      default:
+        replicas: 2
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-nifi-node-default
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 2
+  replicas: 2
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: test-nifi-node
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  expectedPods: 2
+  currentHealthy: 2
+  disruptionsAllowed: 1
+---
+apiVersion: listeners.stackable.tech/v1alpha1
+kind: Listener
+metadata:
+  name: test-nifi-node
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  className: test-external-unstable-{{ namespace }}
+---
+# The annotation is the part only this case's ListenerClass puts there.
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-nifi-node
+  annotations:
+    example.com/listener-class: test-external-unstable
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  type: NodePort
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-nifi-node-default-headless
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  type: ClusterIP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-nifi-node-default-metrics
+  labels:
+    jig.stackable.tech/assertion: match
+spec:
+  type: ClusterIP
+---
+apiVersion: nifi.stackable.tech/v1alpha1
+kind: NifiCluster
+metadata:
+  name: test-nifi
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  conditions[type=Available]:
+    status: "True"

@@ -1,0 +1,120 @@
+# Rendered as a Tera template by the `helm:` step that names it, then piped to helm on stdin.
+---
+role: Aggregator
+service:
+  ports:
+  - name: api
+    port: 8686
+    protocol: TCP
+    targetPort: 8686
+  - name: vector
+    port: 6123
+    protocol: TCP
+    targetPort: 6000
+customConfig:
+  api:
+    address: 0.0.0.0:8686
+    enabled: true
+  sources:
+    vector:
+      address: 0.0.0.0:6000
+      type: vector
+      version: "2"
+  transforms:
+    validEvents:
+      type: filter
+      inputs: [vector]
+      condition: is_null(.errors)
+    filteredAutomaticLogConfigNodeNifi:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "test-nifi-node-automatic-log-config-0" &&
+        .container == "nifi"
+    filteredAutomaticLogConfigNodeGitSync:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "test-nifi-node-automatic-log-config-0" &&
+        .container == "git-sync-0"
+    filteredAutomaticLogConfigNodeGitSyncInit:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "test-nifi-node-automatic-log-config-0" &&
+        .container == "git-sync-0-init"
+    filteredAutomaticLogConfigNodeContainerdebug:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "test-nifi-node-automatic-log-config-0" &&
+        .container == "containerdebug"
+    filteredAutomaticLogConfigNodeVector:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "test-nifi-node-automatic-log-config-0" &&
+        .container == "vector"
+    filteredCustomLogConfigNodeNifi:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "test-nifi-node-custom-log-config-0" &&
+        .container == "nifi"
+    filteredCustomLogConfigNodeContainerdebug:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "test-nifi-node-custom-log-config-0" &&
+        .container == "containerdebug"
+    filteredCustomLogConfigNodeVector:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "test-nifi-node-custom-log-config-0" &&
+        .container == "vector"
+    # Without it, nothing shows the prepared events arrived, and `filteredInvalidEvents` stays at
+    # zero just as well when the agent never read them. The file holds valid events beside the
+    # malformed ones, so the parser has to pass at least one through.
+    filteredPreparedLogsLog4j:
+      type: filter
+      inputs: [validEvents]
+      condition: >-
+        .pod == "test-nifi-node-automatic-log-config-0" &&
+        .container == "prepared-logs" &&
+        .file == "prepared-logs.log4j.xml"
+    filteredInvalidEvents:
+      type: filter
+      inputs: [vector]
+      condition: |-
+        .timestamp == from_unix_timestamp!(0) ||
+        is_null(.level) ||
+        is_null(.logger) ||
+        is_null(.message)
+  sinks:
+    test:
+      inputs: [filtered*]
+      type: blackhole
+    # Every event the agents send, so the aggregator's log shows which pod and container names
+    # arrived when a `filtered*` counter stays at zero. A failed CI run cannot be repeated with it
+    # switched on, so it stays on at the price of the log volume. `drop_newest`, so a stalled
+    # stdout cannot fail the test.
+    stdout:
+      inputs: [vector]
+      type: console
+      encoding:
+        codec: json
+      buffer:
+        when_full: drop_newest
+{%- if env.VECTOR_AGGREGATOR %}
+    # Forward everything on to an aggregator outside the run, when one is configured. `drop_newest`
+    # so back pressure from it cannot fail a test that is not about it.
+    aggregator:
+      inputs: [vector]
+      type: vector
+      routing:
+        endpoints:
+          - {{ env.VECTOR_AGGREGATOR }}
+      buffer:
+        when_full: drop_newest
+{%- endif %}

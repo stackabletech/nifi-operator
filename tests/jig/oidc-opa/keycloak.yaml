@@ -1,0 +1,179 @@
+apiVersion: secrets.stackable.tech/v1alpha1
+kind: SecretClass
+metadata:
+  name: keycloak-tls-{{ namespace }}
+spec:
+  backend:
+    autoTls:
+      ca:
+        autoGenerate: true
+        secret:
+          name: keycloak-tls-ca
+          namespace: "{{ namespace }}"
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: keycloak
+{%- if facts.cluster.openshift %}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: keycloak
+rules:
+  - apiGroups: ["security.openshift.io"]
+    resources: ["securitycontextconstraints"]
+    resourceNames: ["privileged"]
+    verbs: ["use"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: keycloak
+subjects:
+  - kind: ServiceAccount
+    name: keycloak
+roleRef:
+  kind: Role
+  name: keycloak
+  apiGroup: rbac.authorization.k8s.io
+{%- endif %}
+---
+# The secrets match the clients in realm.json.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: user-info-fetcher-client-credentials
+stringData:
+  clientId: user-info-fetcher
+  clientSecret: user-info-fetcher-client-secret
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: nifi-client-credentials
+stringData:
+  clientId: nifi
+  clientSecret: nifi-client-secret
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-test-realm
+data:
+  realm.json:
+    $jig/fromFile: realm.json
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  labels:
+    app: keycloak
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: keycloak
+  template:
+    metadata:
+      labels:
+        app: keycloak
+    spec:
+      serviceAccountName: keycloak
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:{{ consts.keycloak_version }}
+          args:
+            - start-dev
+            - --import-realm
+{%- if dimensions.oidc_use_tls %}
+            - --https-certificate-file=/tls/tls.crt
+            - --https-certificate-key-file=/tls/tls.key
+{%- endif %}
+          env:
+            - name: JAVA_OPTS_KC_HEAP
+              value: -Xmx500M
+          ports:
+{%- if dimensions.oidc_use_tls %}
+            - name: https
+              containerPort: 8443
+{%- else %}
+            - name: http
+              containerPort: 8080
+{%- endif %}
+          readinessProbe:
+            httpGet:
+{%- if dimensions.oidc_use_tls %}
+              scheme: HTTPS
+              port: https
+{%- else %}
+              scheme: HTTP
+              port: http
+{%- endif %}
+              path: /realms/test
+          resources:
+            limits:
+              cpu: "1"
+              memory: 1024Mi
+            requests:
+              cpu: 500m
+              memory: 1024Mi
+          volumeMounts:
+            - name: data
+              mountPath: /opt/keycloak/data/
+            - name: tls
+              mountPath: /tls/
+            - name: realm
+              mountPath: /opt/keycloak/data/import
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: tls
+          ephemeral:
+            volumeClaimTemplate:
+              metadata:
+                annotations:
+                  secrets.stackable.tech/class: keycloak-tls-{{ namespace }}
+                  secrets.stackable.tech/scope: service=keycloak
+              spec:
+                storageClassName: secrets.stackable.tech
+                accessModes:
+                  - ReadWriteOnce
+                resources:
+                  requests:
+                    storage: "1"
+        - name: realm
+          configMap:
+            name: keycloak-test-realm
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  labels:
+    app: keycloak
+spec:
+  ports:
+{%- if dimensions.oidc_use_tls %}
+    - name: https
+      port: 8443
+      targetPort: 8443
+{%- else %}
+    - name: http
+      port: 8080
+      targetPort: 8080
+{%- endif %}
+  selector:
+    app: keycloak
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  labels:
+    jig.stackable.tech/assertion: match
+status:
+  readyReplicas: 1
+  replicas: 1
