@@ -279,6 +279,40 @@ status:
   disruptionsAllowed: 1
   expectedPods: 2
 ---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nifi-node
+  labels:
+    app.kubernetes.io/component: node
+    app.kubernetes.io/instance: nifi
+    app.kubernetes.io/managed-by: nifi.stackable.tech_nificluster
+    app.kubernetes.io/name: nifi
+  ownerReferences:
+    - apiVersion: nifi.stackable.tech/v1alpha1
+      controller: true
+      kind: NifiCluster
+      name: nifi
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: node
+      app.kubernetes.io/instance: nifi
+      app.kubernetes.io/name: nifi
+  policyTypes:
+    - Ingress
+  ingress:
+    # Pods of the stacklet reach each other on all ports.
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: nifi
+              app.kubernetes.io/name: nifi
+    # The HTTPS port (UI, API, metrics) is open to everyone.
+    - ports:
+        - port: 8443
+          protocol: TCP
+---
 apiVersion: listeners.stackable.tech/v1alpha1
 kind: Listener
 metadata:
