@@ -238,6 +238,20 @@
       },
       "description": "Background housekeeping the operator performs, independent of reconciling custom resources."
     },
+    "networkPolicies": {
+      "title": "NetworkPolicies",
+      "description": "NetworkPolicies the operator creates for its stacklets.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "title": "Create NetworkPolicies",
+          "description": "Whether stacklets get NetworkPolicies. A stacklet that sets networkPolicies.enabled itself takes precedence. Defaults to false.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
     "telemetry": {
       "title": "Telemetry",
       "description": "Operator logging and tracing. See https://docs.stackable.tech/home/stable/concepts/telemetry/",

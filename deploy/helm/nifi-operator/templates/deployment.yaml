@@ -82,6 +82,11 @@ spec:
               value: {{ .Values.kubernetesClusterDomain | quote }}
             {{- end }}
 
+            # Whether stacklets get NetworkPolicies. A stacklet that sets `networkPolicies.enabled` itself takes
+            # precedence.
+            - name: NETWORK_POLICIES_OPERATOR_DEFAULT
+              value: {{ .Values.networkPolicies.enabled | quote }}
+
             {{- include "nifi-operator.telemetry.envVars" . | nindent 12 }}
             {{- include "nifi-operator.maintenance.envVars" . | nindent 12 }}
           startupProbe:

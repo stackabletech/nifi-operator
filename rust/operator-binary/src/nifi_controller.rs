@@ -10,7 +10,7 @@ use std::sync::Arc;
 use const_format::concatcp;
 use snafu::{ResultExt, Snafu};
 use stackable_operator::{
-    cli::OperatorEnvironmentOptions,
+    cli::{NetworkPolicyOptions, OperatorEnvironmentOptions},
     client::Client,
     cluster_resources::ClusterResourceApplyStrategy,
     kube::{
@@ -41,6 +41,7 @@ pub const NIFI_FULL_CONTROLLER_NAME: &str =
 pub struct Ctx {
     pub client: Client,
     pub operator_environment: OperatorEnvironmentOptions,
+    pub network_policies: NetworkPolicyOptions,
 }
 
 #[derive(Snafu, Debug, EnumDiscriminants)]
@@ -100,9 +101,13 @@ pub async fn reconcile_nifi(
         .context(DereferenceSnafu)?;
 
     // validate (no Kubernetes API calls required)
-    let validated_cluster =
-        validate::validate(nifi, &dereferenced_objects, &ctx.operator_environment)
-            .context(ValidateClusterSnafu)?;
+    let validated_cluster = validate::validate(
+        nifi,
+        &dereferenced_objects,
+        &ctx.operator_environment,
+        ctx.network_policies.network_policies_operator_default,
+    )
+    .context(ValidateClusterSnafu)?;
 
     // build (no Kubernetes API calls required)
     let resources = build::build(&validated_cluster).context(BuildResourcesSnafu)?;
@@ -144,7 +149,7 @@ mod tests {
     use std::{str::FromStr, sync::Arc};
 
     use stackable_operator::{
-        cli::OperatorEnvironmentOptions,
+        cli::{NetworkPolicyOptions, OperatorEnvironmentOptions},
         client::Client,
         commons::networking::DomainName,
         kube::{Client as KubeClient, Config, runtime::controller::Action},
@@ -193,6 +198,9 @@ spec: {}
                         operator_namespace: "stackable-operators".to_owned(),
                         operator_service_name: "nifi-operator".to_owned(),
                         image_repository: "oci.stackable.tech/sdp".to_owned(),
+                    },
+                    network_policies: NetworkPolicyOptions {
+                        network_policies_operator_default: false,
                     },
                 });
 

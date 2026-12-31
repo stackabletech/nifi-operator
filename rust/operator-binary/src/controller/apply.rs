@@ -79,6 +79,7 @@ impl<'a> Applier<'a> {
             config_maps,
             secrets,
             pod_disruption_budgets,
+            network_policies,
             service_accounts,
             role_bindings,
             status: _,
@@ -94,6 +95,8 @@ impl<'a> Applier<'a> {
         let config_maps = self.add_resources(config_maps).await?;
         let secrets = self.add_resources(secrets).await?;
         let pod_disruption_budgets = self.add_resources(pod_disruption_budgets).await?;
+        // Before the StatefulSets, so that new Pods are covered from the start.
+        let network_policies = self.add_resources(network_policies).await?;
         let stateful_sets = self.add_resources(stateful_sets).await?;
 
         // Remove any orphaned resources that still exist in Kubernetes, but have not been added to
@@ -113,6 +116,7 @@ impl<'a> Applier<'a> {
             config_maps,
             secrets,
             pod_disruption_budgets,
+            network_policies,
             service_accounts,
             role_bindings,
             status: PhantomData,
