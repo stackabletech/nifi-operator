@@ -27,6 +27,7 @@ use stackable_operator::{
         authentication::core as auth_core,
         containerdebug::{default_containerdebug_config, v1alpha1::ContainerdebugConfig},
         git_sync,
+        network_policy::v1alpha1::NetworkPolicies,
     },
     deep_merger::ObjectOverrides,
     k8s_openapi::{api::core::v1::Volume, apimachinery::pkg::api::resource::Quantity},
@@ -94,6 +95,10 @@ pub mod versioned {
         // no doc - docs in ClusterOperation struct.
         #[serde(default)]
         pub cluster_operation: ClusterOperation,
+
+        // no doc - docs in NetworkPolicies struct.
+        #[serde(default)]
+        pub network_policies: NetworkPolicies,
 
         // no doc - docs in ObjectOverrides struct.
         #[serde(default)]

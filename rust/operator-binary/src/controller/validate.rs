@@ -234,7 +234,9 @@ pub fn validate(
             extra_volumes: nifi.spec.cluster_config.extra_volumes.clone(),
             host_header_check: nifi.spec.cluster_config.host_header_check.clone(),
         },
-        network_policies_operator_default,
+        nifi.spec
+            .network_policies
+            .is_enabled(network_policies_operator_default),
         dereferenced_objects.existing_secrets.clone(),
     ))
 }
@@ -732,6 +734,23 @@ mod tests {
             "simple-nifi-sensitive-property-key"
         );
         assert!(cluster_config.sensitive_properties.auto_generate);
+
+        // The fixture leaves `networkPolicies.enabled` unset, so the operator default applies,
+        // unless the stacklet sets it.
+        assert!(!cluster.network_policies_enabled);
+        let cluster = validate(&nifi, &dereferenced_objects, &operator_environment, true)
+            .expect("the minimal fixture validates");
+        assert!(cluster.network_policies_enabled);
+        let mut switched_off = nifi.clone();
+        switched_off.spec.network_policies.enabled = Some(false);
+        let cluster = validate(
+            &switched_off,
+            &dereferenced_objects,
+            &operator_environment,
+            true,
+        )
+        .expect("the minimal fixture validates");
+        assert!(!cluster.network_policies_enabled);
         assert!(cluster_config.extra_volumes.is_empty());
 
         // A single `node` role with the single `default` role group; the Vector agent is off.

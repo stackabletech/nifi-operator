@@ -218,8 +218,8 @@ pub struct ValidatedCluster {
     pub role_config: ValidatedRoleConfig,
     /// Cluster wide settings.
     pub cluster_config: ValidatedClusterConfig,
-    /// Whether the operator creates NetworkPolicies for this cluster, resolved from the operator
-    /// default (`--network-policies-operator-default`).
+    /// Whether the operator creates NetworkPolicies for this cluster: `networkPolicies.enabled` if
+    /// set, otherwise the operator default (`--network-policies-operator-default`).
     pub network_policies_enabled: bool,
     /// Collected configuration per rolegroup.
     pub role_group_configs: BTreeMap<NifiRole, BTreeMap<RoleGroupName, NifiRoleGroupConfig>>,

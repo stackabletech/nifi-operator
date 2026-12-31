@@ -514,6 +514,23 @@ spec:
                     - LatestPatch
                     type: string
                 type: object
+              networkPolicies:
+                default:
+                  enabled: null
+                description: |-
+                  [NetworkPolicies](https://docs.stackable.tech/home/nightly/concepts/operations/network_policies) the
+                  operator creates for this stacklet: one per role. Pods of the stacklet reach each other on
+                  all ports, client and metrics ports are open to everyone, all other ports are closed. Only
+                  incoming traffic is restricted.
+                properties:
+                  enabled:
+                    description: |-
+                      Whether the operator creates NetworkPolicies for this stacklet. Defaults to
+                      `false` unless the operator runs with `--network-policies-operator-default`.
+                      Setting it to `false` deletes the NetworkPolicies the operator created.
+                    nullable: true
+                    type: boolean
+                type: object
               nodes:
                 description: |-
                   This struct represents a role - e.g. HDFS datanodes or Trino workers. It has a key-value-map containing
