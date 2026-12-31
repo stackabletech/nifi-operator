@@ -233,6 +233,8 @@ pub(crate) mod test_support {
                 extra_volumes: nifi.spec.cluster_config.extra_volumes.clone(),
                 host_header_check: nifi.spec.cluster_config.host_header_check.clone(),
             },
+            // NetworkPolicies are opt-in.
+            false,
             // As on the first reconcile run: neither Secret exists yet.
             ExistingSecrets {
                 sensitive_key: None,

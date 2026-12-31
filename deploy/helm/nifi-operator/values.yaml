@@ -83,6 +83,12 @@ maintenance:
   customResourceDefinitions:
     maintain: true
 
+# NetworkPolicies the operator creates for its stacklets.
+networkPolicies:
+  # Whether stacklets get NetworkPolicies. A stacklet that sets `networkPolicies.enabled` itself takes precedence.
+  # Defaults to false.
+  enabled: false
+
 # See all available options and detailed explanations about the concept here:
 # https://docs.stackable.tech/home/stable/concepts/telemetry/
 telemetry:

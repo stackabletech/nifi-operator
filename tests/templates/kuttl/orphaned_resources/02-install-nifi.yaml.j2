@@ -46,6 +46,8 @@ spec:
     vectorAggregatorConfigMapName: vector-aggregator-discovery
 {% endif %}
     zookeeperConfigMapName: test-nifi-znode
+  networkPolicies:
+    enabled: true
   nodes:
     config:
       gracefulShutdownTimeout: 1m

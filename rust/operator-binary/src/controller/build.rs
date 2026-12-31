@@ -25,6 +25,7 @@ use crate::{
         build::resource::{
             config_map::build_rolegroup_config_map,
             listener::{build_group_listener, group_listener_name},
+            network_policy::build_network_policy,
             pdb::build_pdb,
             rbac::{build_role_binding, build_service_account},
             secret::build_secrets,
@@ -99,6 +100,7 @@ pub fn build(cluster: &ValidatedCluster) -> Result<KubernetesResources<Prepared>
     let mut listeners = vec![];
     let mut config_maps = vec![];
     let mut pod_disruption_budgets = vec![];
+    let mut network_policies = vec![];
 
     // NiFi has a single role (`node`), which must always be present.
     let nifi_role = NifiRole::Node;
@@ -107,10 +109,14 @@ pub fn build(cluster: &ValidatedCluster) -> Result<KubernetesResources<Prepared>
         .get(&nifi_role)
         .expect("the nodes role is required by the CRD and validate always inserts it");
 
-    // Role-level resources (one per role): the PodDisruptionBudget and the group Listener.
+    // Role-level resources (one per role): the PodDisruptionBudget, the NetworkPolicy and the
+    // group Listener.
     let role_config = &cluster.role_config;
     if let Some(pdb) = build_pdb(&role_config.pdb, cluster, &nifi_role) {
         pod_disruption_budgets.push(pdb);
+    }
+    if let Some(network_policy) = build_network_policy(cluster, &nifi_role) {
+        network_policies.push(network_policy);
     }
     listeners.push(build_group_listener(
         cluster,
@@ -144,6 +150,7 @@ pub fn build(cluster: &ValidatedCluster) -> Result<KubernetesResources<Prepared>
         config_maps,
         secrets: build_secrets(cluster),
         pod_disruption_budgets,
+        network_policies,
         service_accounts: vec![build_service_account(cluster)],
         role_bindings: vec![build_role_binding(cluster)],
         status: PhantomData,
@@ -250,7 +257,9 @@ pub(crate) fn role_group_selector(
 
 #[cfg(test)]
 mod tests {
-    use stackable_operator::kube::Resource;
+    use stackable_operator::{
+        k8s_openapi::apimachinery::pkg::util::intstr::IntOrString, kube::Resource,
+    };
 
     use super::{
         UNVERSIONED_PRODUCT_VERSION, build, properties::test_support::minimal_validated_cluster,
@@ -293,6 +302,21 @@ mod tests {
             sorted_names(&resources.pod_disruption_budgets),
             ["simple-nifi-node"]
         );
+        // NetworkPolicies are opt-in: none by default, one for the `node` role when enabled, which
+        // opens only the HTTPS port to everyone.
+        assert!(resources.network_policies.is_empty());
+        let mut enabled = minimal_validated_cluster();
+        enabled.network_policies_enabled = true;
+        let network_policies = build(&enabled).expect("build succeeds").network_policies;
+        assert_eq!(sorted_names(&network_policies), ["simple-nifi-node"]);
+        let open_ports: Vec<_> = network_policies[0]
+            .spec
+            .iter()
+            .flat_map(|spec| spec.ingress.iter().flatten())
+            .flat_map(|rule| rule.ports.iter().flatten())
+            .filter_map(|port| port.port.clone())
+            .collect();
+        assert_eq!(open_ports, [IntOrString::Int(8443)]);
         // The sensitive-properties key Secret, generated because the fixture has none yet. The
         // OIDC admin password Secret is absent because the fixture uses SingleUser authentication.
         assert_eq!(

@@ -18,3 +18,8 @@ metadata:
 status:
   readyReplicas: 1
   replicas: 1
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: test-nifi-node

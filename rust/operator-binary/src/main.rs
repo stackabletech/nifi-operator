@@ -15,6 +15,7 @@ use stackable_operator::{
     k8s_openapi::api::{
         apps::v1::StatefulSet,
         core::v1::{ConfigMap, Service, ServiceAccount},
+        networking::v1::NetworkPolicy,
         policy::v1::PodDisruptionBudget,
         rbac::v1::RoleBinding,
     },
@@ -78,6 +79,7 @@ async fn main() -> anyhow::Result<()> {
             operator_environment,
             watch_namespace,
             maintenance,
+            network_policies,
             common,
         }) => {
             // NOTE (@NickLarsenNZ): Before stackable-telemetry was used:
@@ -161,6 +163,10 @@ async fn main() -> anyhow::Result<()> {
                     watcher::Config::default(),
                 )
                 .owns(
+                    watch_namespace.get_api::<DeserializeGuard<NetworkPolicy>>(&client),
+                    watcher::Config::default(),
+                )
+                .owns(
                     watch_namespace.get_api::<DeserializeGuard<RoleBinding>>(&client),
                     watcher::Config::default(),
                 )
@@ -205,6 +211,7 @@ async fn main() -> anyhow::Result<()> {
                     Arc::new(nifi_controller::Ctx {
                         client: client.clone(),
                         operator_environment,
+                        network_policies,
                     }),
                 )
                 // We can let the reporting happen in the background

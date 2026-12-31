@@ -17,6 +17,7 @@ use stackable_operator::{
         api::{
             apps::v1::StatefulSet,
             core::v1::{ConfigMap, Secret, Service, ServiceAccount, Volume},
+            networking::v1::NetworkPolicy,
             policy::v1::PodDisruptionBudget,
             rbac::v1::RoleBinding,
         },
@@ -85,6 +86,7 @@ pub struct KubernetesResources<T> {
     /// [`build::resource::secret`].
     pub secrets: Vec<Secret>,
     pub pod_disruption_budgets: Vec<PodDisruptionBudget>,
+    pub network_policies: Vec<NetworkPolicy>,
     pub service_accounts: Vec<ServiceAccount>,
     pub role_bindings: Vec<RoleBinding>,
     pub status: PhantomData<T>,
@@ -216,6 +218,9 @@ pub struct ValidatedCluster {
     pub role_config: ValidatedRoleConfig,
     /// Cluster wide settings.
     pub cluster_config: ValidatedClusterConfig,
+    /// Whether the operator creates NetworkPolicies for this cluster: `networkPolicies.enabled` if
+    /// set, otherwise the operator default (`--network-policies-operator-default`).
+    pub network_policies_enabled: bool,
     /// Collected configuration per rolegroup.
     pub role_group_configs: BTreeMap<NifiRole, BTreeMap<RoleGroupName, NifiRoleGroupConfig>>,
     /// The Secrets whose contents this operator generates, as currently stored in Kubernetes.
@@ -274,6 +279,7 @@ impl ValidatedCluster {
         role_config: ValidatedRoleConfig,
         role_group_configs: BTreeMap<NifiRole, BTreeMap<RoleGroupName, NifiRoleGroupConfig>>,
         cluster_config: ValidatedClusterConfig,
+        network_policies_enabled: bool,
         existing_secrets: ExistingSecrets,
     ) -> Self {
         let metadata = ObjectMeta {
@@ -295,6 +301,7 @@ impl ValidatedCluster {
             role_config,
             role_group_configs,
             cluster_config,
+            network_policies_enabled,
             existing_secrets,
         }
     }
